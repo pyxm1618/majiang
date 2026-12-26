@@ -1,4 +1,5 @@
 import { OPENING_MS, DRAW_MS, wallGeometry, choreography, wallLayer, openingOverlay, movingDraw } from './ceremony.js';
+import { bounds, positionTurns } from './turn-marker.js';
 /* Jin-chun tabletop. All pieces share a single perspective projection and scene light.
    The underlying game state is read-only. Opponent tiles are represented by their counts only. */
 (() => {
@@ -81,6 +82,7 @@ import { OPENING_MS, DRAW_MS, wallGeometry, choreography, wallLayer, openingOver
     c.restore();
   }
   function draw({ can, s, sel, values }) {
+    const marker = can.parentElement.querySelector('.seat-turn');
     const large = localStorage.getItem('yu.tiles') === 'large',
       night = localStorage.getItem('yu.skin') === 'night';
     const W = can.clientWidth,
@@ -95,6 +97,7 @@ import { OPENING_MS, DRAW_MS, wallGeometry, choreography, wallLayer, openingOver
         night,
         large,
         can.hasAttribute('data-check-layout'),
+        !!marker?.querySelector('.turn-time[hidden]'),
         s.code,
         s.round,
         s.seq,
@@ -246,6 +249,7 @@ import { OPENING_MS, DRAW_MS, wallGeometry, choreography, wallLayer, openingOver
           return h;
         };
       const hull0 = [...hl(by0), ...hl([...by0].reverse())];
+      stage.blocked?.push(bounds(hull0));
       poly(c, hull0, '#b6ab92');
       for (let q = 0; q < rings.length - 1; q++) {
         const down = rings[q],
@@ -482,6 +486,7 @@ import { OPENING_MS, DRAW_MS, wallGeometry, choreography, wallLayer, openingOver
     const half = d * spread;
     const stage = { c, can, P, sm, night, layout, cy, W, H, half, s, now, mapSeat, textures };
     const step = choreography(stage, opening, arrival);
+    if (marker && !step.dealing && !step.moving && !fly) stage.blocked = [];
     const targets = [[], [], [], []];
     function standingPiece(piece) {
       const who = (s.seat + piece.rel) % 4;
@@ -602,6 +607,7 @@ import { OPENING_MS, DRAW_MS, wallGeometry, choreography, wallLayer, openingOver
     wallLayer(stage, step);
     for (const i of items) shadow(i);
     const body = instrument(c, P, half, s);
+    stage.blocked?.push(bounds(body));
     can.dataset.winds = Array.from({ length: 4 }, (_, rel) => {
       const seat = (s.seat + rel) % 4;
       return s.seats[seat].wind + (g.dealer === seat ? '庄' : '');
@@ -719,6 +725,7 @@ import { OPENING_MS, DRAW_MS, wallGeometry, choreography, wallLayer, openingOver
           ')';
       }
     });
+    if (stage.blocked) positionTurns(can, stage.blocked);
     can.dataset.ready = '1';
   }
 

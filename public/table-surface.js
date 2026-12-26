@@ -219,7 +219,7 @@
     c.textBaseline = 'middle';
     for (let rel = 0; rel < 4; rel++) {
       const i = (s.seat + rel) % 4,
-        active = !g.claims ? g.turn === i : i === s.seat && g.claims.options.length;
+        active = window.JCAction.isActive(s, i);
       const seat = s.seats[i];
       const [R, O] = orient[rel],
         spot = (a, b) => P((a * R[0] + b * O[0]) * half, (a * R[1] + b * O[1]) * half, rise + 0.1);

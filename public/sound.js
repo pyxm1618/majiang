@@ -1,5 +1,5 @@
 // Audio comes from the game's own soundtrack and close-miked tile samples.
-// The browser speaks only fixed public calls using an explicitly selected Mandarin voice.
+// The browser speaks only fixed public calls, using the default available Mandarin voice.
 (() => {
   'use strict';
   const defaults = { music: 36, fx: 79, voice: 90 };
@@ -95,10 +95,9 @@
       )
       .sort((a, b) => priority(b) - priority(a));
   }
-  function speaker(id) {
+  function speaker() {
     const list = voices();
-    if (id !== undefined && list.some((v) => v.voiceURI === id)) localStorage.setItem('yu.mandarin', id);
-    return list.find((v) => v.voiceURI === localStorage.getItem('yu.mandarin')) || list[0];
+    return list.find((v) => v.default) || list[0];
   }
   function adjust() {
     if (!context) return;
@@ -190,7 +189,7 @@
     line.onerror = (e) => {
       if (!['interrupted', 'canceled'].includes(e.error)) {
         pending.length = 0;
-        toast('普通话语音不可用，请在声音设置切换音色');
+        toast('普通话报牌暂不可用，请检查设备语音设置');
       }
       settle();
     };
@@ -201,6 +200,24 @@
     if (!response.ok) throw Error('无法读取音轨 ' + name);
     return context.decodeAudioData(await response.arrayBuffer());
   }
+  const recoveryDelays = [250, 900, 1800];
+  let lastError = -Infinity, attempts = 0, recoveryTimer = null;
+  function recoverOutput() {
+    if (!enabled || document.hidden || recoveryTimer !== null) return;
+    const now = performance.now();
+    if (now - lastError > 10000) attempts = 0;
+    lastError = now;
+    if (attempts >= recoveryDelays.length) {
+      toast('设备音频已暂停，请点击牌桌重试');
+      return;
+    }
+    // Chrome dispatches the output error before suspending the context.
+    // Allow a device to recover without creating duplicate music sources.
+    recoveryTimer = setTimeout(() => {
+      recoveryTimer = null;
+      if (enabled && !document.hidden && context.state === 'suspended') start();
+    }, recoveryDelays[attempts++]);
+  }
   function start() {
     if (!enabled || document.hidden) return;
     if (!context) {
@@ -210,6 +227,7 @@
         return;
       }
       context = new Audio();
+      context.addEventListener('error', recoverOutput);
       track = context.createGain();
       foley = context.createGain();
       track.connect(context.destination);
@@ -307,7 +325,7 @@
     adjust();
     return enabled;
   }
-  window.yuSound = { start, click, level, voices, speaker, speak, event, on: () => enabled, toggle };
+  window.yuSound = { start, click, level, speaker, speak, event, on: () => enabled, toggle };
   document.addEventListener('pointerdown', start, { once: true });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {

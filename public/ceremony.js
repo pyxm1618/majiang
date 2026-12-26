@@ -1,3 +1,4 @@
+import { bounds } from './turn-marker.js';
 import {
   ROLL_MS,
   TUMBLE_MS,
@@ -202,13 +203,14 @@ function faceCorners(P, x, y, z, w, d) {
 }
 // Stacked pieces use the same perspective as upright hands. Each tier has
 // ceramic, an inset lacquer back, a polished rim and a shadow on the tier below.
-function block({ P, c, night }, piece, mark = false) {
+function block({ P, c, night, blocked }, piece, mark = false) {
   const { x, y, z, h, rel } = piece;
   const w = rel % 2 ? piece.d : piece.w,
     d = rel % 2 ? piece.w : piece.d;
   const a = faceCorners(P, x, y, z, w, d),
     b = faceCorners(P, x, y, z + h * 0.51, w, d),
     top = faceCorners(P, x, y, z + h, w, d);
+  blocked?.push(bounds([...a, ...top]));
   for (let j = 0; j < 8; j++) {
     const k = (j + 1) % 8;
     const visible = (a[k][0] - a[j][0]) * (top[j][1] - a[j][1]) - (a[k][1] - a[j][1]) * (top[j][0] - a[j][0]);

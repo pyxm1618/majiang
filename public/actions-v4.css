@@ -1,9 +1,3 @@
-.turn{position:absolute;right:var(--edge);top:48%;display:grid;justify-items:end;gap:1px;pointer-events:none;max-width:13vw;color:#e0ddcd;font-size:clamp(11px,min(1.14vw,2.05vh),22px);font-weight:600;text-align:right;text-shadow:0 1px 2px #080c22,0 2px 4px #061421}
-.turn span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:100%;padding:2px 6px;background:linear-gradient(90deg,transparent,#13112ab5)}
-.turn.mine{color:#ffe693}
-#clock{font:italic bold clamp(22px,min(3.4vw,6.8vh),76px)/1.05 Georgia,serif;margin-right:.18em;color:#ffe9b4;text-shadow:0 3px 2px #411321,0 0 9px #252135}
-.turn:not(.mine) #clock{font-size:1.8em;color:#e4e3de}
-#clock.urgent{color:#ff9065}
 .moves,.listening{position:absolute;display:flex;align-items:center;gap:min(1vw,16px);bottom:calc(var(--rack) + 1.25vh);right:2%;max-width:38%;justify-content:flex-end;flex-wrap:wrap}
 .move{position:relative;display:grid;place-items:center;isolation:isolate;min-width:1.8em;height:1.75em;padding:.05em .33em;font:clamp(30px,min(4vw,7.4vh),92px)/.94 var(--calligraphy);color:#fff8c1;filter:drop-shadow(0 4px 3px #13081dc9);animation:appear .19s ease-out;--tint:#d5501f;--base:#81142a}
 .move:before,.move:after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(135deg,#7c4a28,#ffda77 16%,#fffee5 30%,#d8983d 65%,#8d572c 85%,#ffec90);clip-path:polygon(0 19%,12% 8%,22% 8%,27% 2%,75% 2%,80% 8%,91% 8%,100% 18%,97% 80%,85% 91%,69% 91%,64% 96%,24% 96%,20% 91%,8% 91%,0 80%)}
@@ -24,8 +18,6 @@
 .callout span{font:normal min(12vw,16vh) var(--calligraphy);color:#fff3b6;text-shadow:-2px 2px #9b311a,0 4px 0 #72212a,0 6px 16px #380519;filter:drop-shadow(0 0 9px #ffaf2a);transform:rotate(-9deg)}
 @keyframes announce{0%{opacity:0;transform:scale(2.15) translateY(-10%)}18%,70%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(.91) translateY(-35%)}}
 @media(max-aspect-ratio: 8/9){
- .turn{top:59%;max-width:38vw;font-size:12px}
- .turn #clock{font-size:30px}
  .listening{left:20%;max-width:76%;bottom:calc(var(--rack) + 9.7vh);padding:4px 8px 6px}
  .moves{right:3%;max-width:77%;gap:1.5vw;flex-wrap:wrap;justify-content:end;bottom:calc(var(--rack) + .9vh)}
  .move{font-size:min(8.7vw,4.3vh)}
@@ -35,19 +27,14 @@
  .moves{right:2%;gap:.6vw}
  .move{font-size:clamp(22px,6.9vh,35px)}
  .move small{font-size:.35em}
- .turn{top:49%;max-width:12vw}
  .listening{max-width:15%;padding:4px 7px 7px}
 }
 .move{min-height:44px}
-.turn{font-size:clamp(12px,min(1.14vw,2.05vh),22px)}
 @media(max-aspect-ratio:8/9){
  .stage3{--move-height:max(44px,min(15.2vw,7.6vh))}
- .turn{top:auto;bottom:calc(var(--rack) + var(--move-height) + 1.8vh);display:flex;align-items:center;gap:5px;max-width:70%;font-size:13px}
- .turn #clock,.turn:not(.mine) #clock{font-size:clamp(21px,3.3vh,38px);margin-right:0}
  .moves{bottom:calc(var(--rack) + 1vh)}
  .move{height:var(--move-height)}
  .listening{bottom:calc(var(--rack) + var(--move-height) + 1.4vh);left:22%;max-width:59%;line-height:1.1;padding:3px 6px 5px}
- .listening~.turn span{display:none}
  .listening .tile{width:clamp(15px,4.8vw,27px)}
  .moves:has(.move:nth-child(4)) .move{font-size:min(6.2vw,4vh)}
 }
@@ -57,8 +44,6 @@
  .moves:has(.move:nth-child(5)) .move{font-size:min(2.55vw,4.8vh)}
 }
 @media(max-height:450px) and (orientation:landscape){
- .turn{top:45%;font-size:11px}
- .turn #clock{font-size:23px}
  .move small{font-family:sans-serif;font-size:10px}
  .moves .move{min-width:44px}
 }

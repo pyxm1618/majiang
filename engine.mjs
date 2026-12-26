@@ -615,7 +615,13 @@ export function view(r, i) {
       ruling: end ? roundRuling(g) : undefined,
       dragonWaits: canPassWin ? dragonWaitsAfterPass(g.players[i], q ? q.t : g.drawn, !q) : undefined,
       claims: q
-        ? { from: q.from, t: q.t, rob: q.rob, responded: !!q.replies[i], options: q.replies[i] ? [] : q.opts[i] || [] }
+        ? {
+            from: q.from, t: q.t, rob: q.rob,
+            // Only current responders are public. Later seats and their options stay private.
+            waitingFor: Object.keys(q.opts).map(Number).filter((seat) => !q.replies[seat]),
+            responded: !!q.replies[i],
+            options: q.replies[i] ? [] : q.opts[i] || [],
+          }
         : null,
       actions: !q && g.turn === i ? g.turnActions : null,
       players: g.players.map((p, z) => ({

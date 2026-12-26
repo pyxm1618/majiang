@@ -22,7 +22,7 @@ let state,
   polling = false,
   timer,
   toastTimer,
-  network = '已连接';
+  reconnecting = false;
 function storedSeat(code) {
   const raw = code ? localStorage.getItem(storeKey + '.' + code) : sessionStorage.getItem(storeKey);
   if (!raw) return null;
@@ -234,41 +234,14 @@ function audioSheet() {
        `<label class="audiofield">${label}<input type="range" id="${k}-slider" min="0" max="100" value="${yuSound.level(k)}"><output>${yuSound.level(k)}</output></label>`,
    )
    .join('')}
- <label class="field">普通话音色<select id="speaker"></select></label>
- <p id="voice-note"></p>
- <div class="voice-samples">${['九筒', '碰', '杠', '胡了', '自摸', '荒庄'].map((n) => `<button data-k="listen" data-call="${n}">${n}</button>`).join('')}</div>
  <div class="doors">
  <button class="gold" id="music-toggle">${yuSound.on() ? '全部静音' : '开启声音'}</button></div>`);
-  function populate() {
-    const select = $('#speaker');
-    if (!select) return;
-    const voices = yuSound.voices();
-    select.innerHTML = voices.map((v) => `<option value="${E(v.voiceURI)}">${E(v.name)}</option>`).join('');
-    select.disabled = !voices.length;
-    select.value = yuSound.speaker()?.voiceURI || '';
-    $('#voice-note').textContent = voices.length
-      ? '点击下方牌名或动作试听。暗扣牌和暗杠不报牌名。'
-      : '未找到普通话语音，请在系统语音设置中安装普通话音色。';
-  }
-  populate();
-  if (window.speechSynthesis) {
-    speechSynthesis.addEventListener('voiceschanged', populate);
-    sheet.addEventListener('close', () => speechSynthesis.removeEventListener('voiceschanged', populate), {
-      once: true,
-    });
-  }
-  $('#speaker').onchange = (e) => {
-    yuSound.speaker(e.target.value);
-    yuSound.speak('一万');
-  };
   for (const k of ['music', 'fx', 'voice']) {
     const slider = $('#' + k + '-slider');
     slider.oninput = () => {
       yuSound.level(k, +slider.value);
       slider.nextElementSibling.value = slider.value;
     };
-    if (k === 'fx') slider.onchange = () => yuSound.click('wood');
-    if (k === 'voice') slider.onchange = () => yuSound.speak('五条');
   }
   $('#music-toggle').onclick = (e) => {
     const on = yuSound.toggle();
@@ -309,10 +282,14 @@ function badge(s, rel) {
     v = s.seats[i],
     g = s.game,
     p = g.players[i],
-    active = g.result ? g.result.winner === i : !g.claims ? g.turn === i : !rel && g.claims.options.length;
+    active = window.JCAction.isActive(s, i),
+    prompt = window.JCAction.turnLabel(s, i);
+  const turn = prompt
+    ? `<span class="seat-turn" data-seat="${i}" role="status" aria-label="${E(prompt)}"><span class="turn-action">${E(prompt)}</span>${v.bot ? '' : '<span class="turn-time" aria-hidden="true"></span>'}</span>`
+    : '';
   return `<div class="opbadge rel${rel}${active ? ' active' : ''}${i === g.dealer ? ' dealer' : ''}" aria-label="${E(v.name)}，${v.wind}家，手牌${p.n}张，积分${v.score}">
  ${portrait(i)}${i === g.dealer ? '<strong class="dealer-seal" aria-label="庄家">庄</strong>' : ''}<i class="wind ${i === g.dealer ? 'banker' : ''}">${v.wind}</i>
- <b>${E(v.name)}${v.bot ? '<i class="cpu">电脑</i>' : ''}</b><small>${v.score}</small>${p.ting ? '<em>听</em>' : ''}</div>`;
+ <b>${E(v.name)}${v.bot ? '<i class="cpu">电脑</i>' : ''}</b><small>${v.score}</small>${p.ting ? '<em>听</em>' : ''}${turn}</div>`;
 }
 function play() {
   const s = state,
@@ -330,20 +307,6 @@ function play() {
     }
   }
   if (!acts?.discards.includes(selected)) selected = null;
-  const options = claim?.options || [];
-  const prompt = options.length
-    ? `${claim.rob ? '可抢杠' : '应牌'} · ${tileNames[claim.t]}`
-    : claim
-      ? '等待应牌'
-      : own
-        ? acts.hu
-          ? '可自摸'
-          : me.ting
-            ? '请打出摸牌'
-            : selected === null
-              ? '轮到你了'
-              : tileNames[selected]
-        : '等待' + E(s.seats[g.turn].name) + '出牌';
   const ws = me.ting ? me.ws : acts?.ting[selected];
   const waits = ws?.length
     ? `<div class="listening"><b>${me.dead ? '本局已过胡' : me.dragonOnly ? '只等龙' : me.ting ? '已听' : '报听后'}</b>${!me.dead ? ws.map((t) => face(t)).join('') : ''}</div>`
@@ -354,7 +317,7 @@ function play() {
   <canvas id="world"></canvas>
   ${s.practice ? '<button class="table-info" data-k="quit"><b>单人试打</b><small>退出试打</small></button>' : `<button class="table-info" data-k="share"><b>榆次麻将</b><small>房号 ${s.code}</small></button>`}${toolsBar()}
   <div class="players"></div><div class="hand-hit"></div><div class="decisions"></div>
-  <span class="signal" role="status">已连接</span></section>`;
+  </section>`;
   }
   const can = $('#world'),
     hand = $('.hand-hit');
@@ -376,7 +339,8 @@ function play() {
   for (const el of hand.children) el.setAttribute('aria-pressed', String(+el.dataset.index === choice));
   $('.decisions').innerHTML = g.continueAt != null
     ? window.JCResult.intermission(s)
-    : waits + window.JCAction.markup(s, own, acts, claim, selected, prompt);
+    : waits + window.JCAction.markup(acts, claim, selected);
+  clock();
   window.JCTable.mount(can, s, choice, all, Date.now() + serverOffset);
 }
 function result() {
@@ -418,20 +382,25 @@ function render() {
 }
 
 function clock() {
-  const c = $('#clock');
+  const timers = document.querySelectorAll('.turn-time');
   const countdown = $('[data-countdown]');
   if (countdown && state?.game?.continueAt != null)
     countdown.textContent = Math.max(0, Math.ceil((state.game.continueAt - Date.now() - serverOffset) / 1000));
-  app.classList.toggle('offline', network === '重连中');
-  const connection = $('.signal');
-  if (connection && connection.textContent !== network) connection.textContent = network;
-  if (!c || !state?.game || state.phase === 'roll') return;
+  app.classList.toggle('offline', reconnecting);
+  if (!timers.length || state?.phase !== 'play') return;
   const sec = Math.min(
     state.game.claims ? 15 : 60,
     Math.max(0, Math.ceil((state.game.due - Date.now() - serverOffset) / 1000)),
   );
-  c.textContent = sec || '等待';
-  c.classList.toggle('urgent', sec > 0 && sec <= 10);
+  for (const timer of timers) {
+    const label = sec ? sec + '秒' : '';
+    if (timer.textContent !== label) timer.textContent = label;
+    if (timer.hidden !== !sec) {
+      timer.hidden = !sec;
+      window.JCTable.refresh();
+    }
+    timer.parentElement.classList.toggle('urgent', sec <= 10);
+  }
 }
 setInterval(clock, 400);
 async function api(op, b) {
@@ -500,10 +469,10 @@ async function transact(op, b, fresh = false) {
     const v = await api(op, b);
     accept(v, fresh);
     if (op === 'act' && b?.type === 'pass' && v?.state) window.JCAction.passAcknowledged(state);
-    network = '已连接';
+    reconnecting = false;
     queue(220);
   } catch (e) {
-    if (!e.status && cred) network = '重连中';
+    if (!e.status && cred) reconnecting = true;
     toast(e.status ? e.message : '网络中断，正在核对桌面');
     queue(150);
   } finally {
@@ -524,7 +493,7 @@ async function poll() {
   try {
     const v = await api('state');
     if (cred !== seat) return;
-    network = '已连接';
+    reconnecting = false;
     if (v) {
       if (!state && v.state?.migrationNote) toast(v.state.migrationNote);
       accept(v);
@@ -535,14 +504,14 @@ async function poll() {
       reset();
       toast(e.status === 410 ? e.message : '原座位已失效，请重新入座');
     } else {
-      if (network !== '重连中') toast('正在重连，保留原座位');
-      network = '重连中';
+      if (!reconnecting) toast('正在重连，保留原座位');
+      reconnecting = true;
     }
   } finally {
     polling = false;
     const pause = state?.game?.continueAt;
     const delay = pause != null ? Math.max(100, Math.min(950, pause - Date.now() - serverOffset)) : 850;
-    queue(document.hidden ? 4500 : network === '重连中' ? 1300 : ['play', 'roll'].includes(state?.phase) ? 330 : delay);
+    queue(document.hidden ? 4500 : reconnecting ? 1300 : ['play', 'roll'].includes(state?.phase) ? 330 : delay);
   }
 }
 function reset() {
@@ -552,7 +521,7 @@ function reset() {
   cred = null;
   state = null;
   selected = null;
-  network = '已连接';
+  reconnecting = false;
   sessionStorage.removeItem(storeKey);
   const u = new URL(location.href);
   u.searchParams.delete('room');
@@ -619,10 +588,6 @@ document.addEventListener('click', async (e) => {
   switch (k) {
     case 'audio':
       audioSheet();
-      return;
-    case 'listen':
-      if (!yuSound.on() || !yuSound.level('voice')) toast('请先开启报牌声音');
-      else yuSound.speak(el.dataset.call);
       return;
     case 'ledger':
       if (state?.phase === 'result') modal(window.JCResult.details(state));
@@ -739,7 +704,7 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('online', () => queue(0));
 window.addEventListener('offline', () => {
   if (cred) {
-    network = '重连中';
+    reconnecting = true;
     clock();
   }
 });

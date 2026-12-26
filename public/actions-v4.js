@@ -14,24 +14,36 @@
     const help = subtitle || tileNames[t] || '';
     return `<button type="button" class="move ${type}" data-k="action" data-act="${type}" ${t === null ? '' : 'data-t="' + t + '"'} aria-label="${labels[type]} ${help}"><b>${labels[type]}</b>${help ? `<small>${help}</small>` : ''}</button>`;
   }
-  function markup(s, own, acts, claim, selected, prompt) {
+  function isActive(s, i) {
+    const g = s.game;
+    if (g.result) return g.result.winner === i;
+    if (!g.claims) return g.turn === i;
+    return g.claims.waitingFor?.includes(i) ?? (i === s.seat && !!g.claims.options.length);
+  }
+  function turnLabel(s, i) {
+    if (s.phase !== 'play' || !isActive(s, i)) return '';
+    const { claims, actions } = s.game;
+    if (i !== s.seat) return '等待' + s.seats[i].wind + '家' + (claims ? '应牌' : '出牌');
+    if (claims) return claims.rob ? '你可抢杠胡' : '轮到你应牌';
+    if (actions?.hu) return '你可以自摸';
+    return '轮到你出牌';
+  }
+  function markup(acts, claim, selected) {
     const opts = claim?.options || [],
       buttons = [];
     if (opts.length) {
       for (const k of opts) buttons.push(button(k, null, tileNames[claim.t]));
       buttons.push(button('pass'));
     }
-    if (own) {
+    if (acts) {
       if (acts.hu) buttons.push(button('hu', null, '自摸'));
       for (const k of ['an', 'bu']) for (const t of acts[k]) buttons.push(button(k, t));
       if (selected !== null) {
         if (Object.hasOwn(acts.ting, selected)) buttons.push(button('ting'));
-        buttons.push(button('discard'));
+        buttons.push(button('discard', selected));
       }
     }
-    const you = own || opts.length > 0;
-    return `<div class="turn ${you ? 'mine' : ''}" role="status"><span>${prompt}</span><b id="clock"></b></div>
- <div class="moves" aria-label="本回合操作">${buttons.join('')}</div>`;
+    return `<div class="moves" aria-label="本回合操作">${buttons.join('')}</div>`;
   }
   function derive(before, s) {
     if (!before || before.code !== s.code || s.seq <= before.seq) return;
@@ -130,5 +142,5 @@
     }
     return note + next;
   }
-  window.JCAction = { markup, observe, derive, passAcknowledged, passWarning, receiptNote };
+  window.JCAction = { isActive, turnLabel, markup, observe, derive, passAcknowledged, passWarning, receiptNote };
 })();

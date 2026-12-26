@@ -62,13 +62,11 @@
 }
 @media(max-width:600px) and (orientation:portrait){.waiting nav{gap:5px}.waiting .tool{width:9vw}.waiting .roomcode{padding-inline:.7em}}
 @media (min-aspect-ratio:8/9){
- .stage3.large-hand .signal{top:11%;bottom:auto;right:2%}
  .stage3 .rel2{right:21.5%}
 }
 @media (max-aspect-ratio:8/9){
  .stage3 .rel0{left:3%}
  .stage3 .rel2{left:50%;right:auto}
- .stage3 .signal{right:2%;top:9.4%}
 }
 .stage3 .listening{overflow-x:auto;flex-wrap:nowrap;white-space:nowrap;justify-content:flex-start;scrollbar-width:thin}
 .stage3 .listening .tile{flex:none}
@@ -81,7 +79,12 @@
  .stage3 .listening .tile{width:clamp(15px,4.5vw,31px)}
  .stage3 .listening:not(:has(~.moves .move)){max-width:62%}
  .stage3 .listening:has(~.moves .move:nth-child(3)){bottom:calc(var(--rack) + var(--move-height) + 1.6vh)}
- .stage3 .turn{max-width:54%}
+}
+@media(max-width:430px) and (max-aspect-ratio:8/9){
+  .stage3.large-hand:has(.rel0.active) .listening{
+    left:41%;max-width:23%;
+  }
+  .stage3.large-hand:has(.rel0.active) .listening:not(:has(~.moves .move:nth-child(2))){max-width:38%}
 }
 
 @media(min-aspect-ratio:8/9) and (max-aspect-ratio:3/2){
@@ -129,7 +132,6 @@
  .roll-request:has(.roll-trigger) strong{width:auto;font-size:clamp(13px,1.78vw,16px)}
 }
 @media (max-aspect-ratio:8/9) {
- .stage3 .turn:has(+.moves:empty){bottom:calc(var(--rack) + 1.4vh)}
  .stage3 .listening:has(~.moves:empty){max-width:50%}
 }
 
