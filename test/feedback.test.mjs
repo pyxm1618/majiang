@@ -49,6 +49,44 @@ test('34 张原始牌面与规则牌名对齐，筒数、竹节数和一条鸟�
   }
 });
 
+test('争胡结算明确给出牌、先后顺位、被截牌型、支付原因和接庄人，不能把过胡误写成截胡', () => {
+  const { scope: { JCAction } } = audioHarness();
+  const s = {
+    seat: 0,
+    game: {
+      dealer: 3, kongs: 0, players: [{}, {}, { ting: false }, {}],
+      result: { source: 2, tile: 22, winner: 3, title: '甲 · 点和', column: '包庄', pack: true, nominal: [0, 0, -13, 13] },
+      ruling: { nextDealer: 3, intercepted: [{ seat: 0, label: '清一色碰胡' }] },
+    },
+  };
+  const note = JCAction.receiptNote(s);
+  assert.match(note, /北家.*五条.*逆时针.*东家.*你.*清一色碰胡.*截胡/);
+  assert.match(note, /未上架.*包庄.*13.*连庄/);
+  s.seat = 1;
+  assert.match(JCAction.receiptNote(s), /南家.*清一色碰胡/);
+  s.game.ruling = { nextDealer: 0, intercepted: [] };
+  Object.assign(s.game.result, { winner: 0, column: '大包', nominal: [53, 0, -53, 0] });
+  assert.doesNotMatch(JCAction.receiptNote(s), /截胡/);
+  assert.match(JCAction.receiptNote(s), /大包.*53.*南家.*接庄/);
+  s.game.players[2].ting = true;
+  Object.assign(s.game.result, { pack: false, column: '闲家点胡', nominal: [52, -17, -17, -18] });
+  assert.match(JCAction.receiptNote(s), /已上架.*三家.*52/);
+  s.game.ruling.nextDealer = null;
+  assert.doesNotMatch(JCAction.receiptNote(s), /接庄|连庄/);
+  s.game.result = { winner: null, source: null };
+  s.game.ruling.nextDealer = 3;
+  assert.match(JCAction.receiptNote(s), /荒庄.*无杠.*连庄/);
+  s.game.kongs = 1;
+  s.game.ruling.nextDealer = 0;
+  assert.match(JCAction.receiptNote(s), /荒庄.*有杠.*接庄/);
+});
+
+test('过胡确认文字使用服务端给出的余下龙口，无龙口时明确整盘不能胡', () => {
+  const { scope: { JCAction } } = audioHarness();
+  assert.match(JCAction.passWarning([3]), /只.*一条龙.*四万/);
+  assert.match(JCAction.passWarning([]), /本盘不能再胡/);
+});
+
 test('逐个牌名送往普通话声线，快速碰杠胡保持顺序，找不到普通话不改用日语', () => {
   const {
     scope: { yuSound },

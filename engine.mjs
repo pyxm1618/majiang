@@ -75,16 +75,47 @@ const blank = () => ({
   river: [],
   ting: false,
   dead: false,
+  dragonOnly: false,
   missPeng: [],
   ws: [],
-  afterKong: false,
 });
-function orderNext(r, d) {
-  return (d + 1) % 4;
+const windIndex = (seat, dealer) => (seat - dealer + 4) % 4;
+// Seats advance counterclockwise, regardless of which client is viewing the table.
+function followingDealer(g, winner) {
+  const stays = winner === g.dealer || (winner === null && g.kongs === 0);
+  return stays ? g.dealer : (g.dealer + 1) % 4;
 }
 function st(r) {
   r.turnSeq++;
 }
+function beforeWin(p, t, selfDraw) {
+  const hand = p.hand.slice();
+  if (selfDraw) remove(hand, t);
+  return hand;
+}
+
+function eligibleWin(p, t, selfDraw = false) {
+  if (!p.ting || p.dead || !p.ws.includes(t)) return null;
+  const value = win(beforeWin(p, t, selfDraw), t, p.meld);
+  return p.dragonOnly && !value?.dragon ? null : value;
+}
+
+// Only an existing dragon wait survives declining a non-dragon win.
+// Re-evaluate the whole hand for scoring so a restricted wait cannot
+// turn an originally two-sided hand into a paid single wait.
+function dragonWaitsAfterPass(p, tile, selfDraw) {
+  const hand = beforeWin(p, tile, selfDraw);
+  if (p.dragonOnly || win(hand, tile, p.meld)?.dragon) return [];
+  return p.ws.filter((t) => win(hand, t, p.meld)?.dragon);
+}
+
+function passWin(p, tile, selfDraw) {
+  const dragons = dragonWaitsAfterPass(p, tile, selfDraw);
+  p.dead = dragons.length === 0;
+  p.dragonOnly = !p.dead;
+  if (!p.dead) p.ws = dragons;
+}
+
 function legal(r) {
   let g = r.game,
     p = g.players[g.turn],
@@ -101,15 +132,11 @@ function legal(r) {
     bu: [],
   };
   const a = g.turnActions;
-  if (active && p.ting && !p.dead && p.ws.includes(last)) {
-    const prev = hand.slice();
-    remove(prev, last);
-    a.hu = !!win(prev, last, m);
-  }
-  if (!active || g.wall.length <= reserve(g.kongs + 1)) return;
+  a.hu = active && !!eligibleWin(p, last, true);
+  if (p.ting || !active || g.wall.length <= reserve(g.kongs + 1)) return;
   for (let t = 0; t < 34; t++) {
-    if (!p.ting && c[t] === 4) a.an.push(t);
-    if (!p.ting && c[t] && m.some((x) => x.t === t && x.kind === 'peng')) a.bu.push(t);
+    if (c[t] === 4) a.an.push(t);
+    if (c[t] && m.some((x) => x.t === t && x.kind === 'peng')) a.bu.push(t);
   }
 }
 function newDeadline(r, now, animation = 0) {
@@ -195,7 +222,7 @@ function end(r, info) {
   g.matchFinal = ledger.zeroSeats.length > 0;
   g.claims = null;
   g.turnActions = null;
-  g.nextDealer = info.winner === g.dealer || (info.winner === null && !g.kongs) ? g.dealer : orderNext(r, g.dealer);
+  g.nextDealer = followingDealer(g, info.winner);
   for (let i = 0; i < 4; i++) {
     r.seats[i].score = ledger.after[i];
     r.seats[i].ready = !!r.seats[i].bot;
@@ -224,7 +251,6 @@ function draw(r, who, tail, now) {
     p = g.players[who];
   p.hand.push(t);
   p.missPeng = [];
-  p.afterKong = tail;
   g.turn = who;
   g.drawn = t;
   g.claims = null;
@@ -235,10 +261,8 @@ function draw(r, who, tail, now) {
 function finishWin(r, who, from, t, rob = false) {
   const g = r.game,
     p = g.players[who],
-    h = p.hand.slice();
-  if (from === null) remove(h, t);
-  const v = win(h, t, p.meld);
-  if (!v || p.dead || !p.ting) fail('和牌条件不满足');
+    v = eligibleWin(p, t, from === null);
+  if (!v) fail('和牌条件不满足');
   const v2 = settle({
     value: v,
     winner: who,
@@ -247,36 +271,53 @@ function finishWin(r, who, from, t, rob = false) {
     fromTing: from !== null && g.players[from].ting,
     rob,
   });
+  if (rob) {
+    // A robbed fourth tile occupies the winning slot. It never joins the
+    // existing pung, enters the discard river, or triggers a replacement.
+    remove(g.players[from].hand, t);
+    g.drawn = null;
+    g.last = { seat: from, t, rob: true };
+  }
   end(r, {
-    title: r.seats[who].name + ' · ' + (rob ? '抢杠胡' : from === null ? (p.afterKong ? '杠上开花' : '自摸') : '点和'),
+    title: r.seats[who].name + ' · ' + (rob ? '抢杠胡' : from === null ? '自摸' : '点和'),
     winner: who,
     source: from,
     tile: t,
+    rob,
     ...v2,
     note: v2.pack ? '未分摊：一人包三家' : '其余三家各付一份',
   });
 }
 function ask(r, from, t, rob, now) {
   const g = r.game,
-    opts = {};
+    wins = [],
+    melds = [];
   for (let k = 1; k <= 3; k++) {
     let i = (from + k) % 4,
       p = g.players[i],
       c = p.hand.filter((x) => x === t).length,
       actions = [];
-    if (p.ting && !p.dead && p.ws.includes(t) && win(p.hand, t, p.meld)) actions.push('hu');
+    if (eligibleWin(p, t)) wins.push([i, ['hu']]);
     if (!rob && !p.ting) {
       if (c === 3 && g.wall.length > reserve(g.kongs + 1)) actions.push('gang');
       if (c >= 2 && !p.missPeng.includes(t)) actions.push('peng');
     }
-    if (actions.length) opts[i] = actions;
+    if (actions.length) melds.push([i, actions]);
   }
-  if (!Object.keys(opts).length) {
+  offerClaim(r, from, t, rob, [...wins, ...melds], now);
+}
+
+// Each prompt is actionable. Never ask a later seat to claim a tile that
+// a preceding winner can still take. A pass opens a fresh, versioned turn.
+function offerClaim(r, from, t, rob, pending, now) {
+  const g = r.game;
+  if (!pending.length) {
     if (rob) finishBu(r, from, t, now);
     else draw(r, (from + 1) % 4, false, now);
     return;
   }
-  g.claims = { from, t, rob, opts, replies: {}, id: r.turnSeq + 1, since: now };
+  const [[seat, actions], ...rest] = pending;
+  g.claims = { from, t, rob, opts: { [seat]: actions }, pending: rest, replies: {}, id: r.turnSeq + 1, since: now };
   g.turnActions = null;
   g.due = now + 15000;
   st(r);
@@ -293,6 +334,7 @@ function finishBu(r, who, t, now) {
 function resolve(r, now) {
   const g = r.game,
     q = g.claims;
+  // Already saved simultaneous windows retain their submitted decisions.
   const ready = Object.keys(q.opts).every((i) => q.replies[i]);
   if (!ready) return;
   for (const pr of ['hu', 'gang', 'peng'])
@@ -316,15 +358,13 @@ function resolve(r, now) {
       } else {
         g.turn = i;
         g.drawn = null;
-        p.afterKong = false;
         st(r);
         legal(r);
         newDeadline(r, now);
       }
       return;
     }
-  if (q.rob) finishBu(r, q.from, q.t, now);
-  else draw(r, (q.from + 1) % 4, false, now);
+  offerClaim(r, q.from, q.t, q.rob, q.pending || [], now);
 }
 export function act(r, i, b, now = stamp()) {
   if (!r.seats[i]?.token && !(r.practice && i > 0 && r.seats[i]?.bot)) fail('未入座');
@@ -335,9 +375,11 @@ export function act(r, i, b, now = stamp()) {
     k = b.type,
     t = b.tile;
   if (b.turn !== r.turnSeq) fail('牌局已更新，旧操作未执行');
+  if (p.ting && k !== 'hu' && k !== 'pass' && !(k === 'discard' && t === g.drawn))
+    fail('上架后只能胡牌或摸打，不能换牌碰杠');
   if (q) {
     if (!q.opts[i] || q.replies[i] || (!q.opts[i].includes(k) && k !== 'pass')) fail('当前不能这样应牌');
-    if (k !== 'hu' && q.opts[i].includes('hu')) p.dead = true;
+    if (k !== 'hu' && q.opts[i].includes('hu')) passWin(p, q.t, false);
     if (k === 'pass' && q.opts[i].includes('peng')) p.missPeng.push(q.t);
     q.replies[i] = k;
     resolve(r, now);
@@ -363,7 +405,7 @@ export function act(r, i, b, now = stamp()) {
   }
   if (k !== 'discard' && k !== 'ting') fail('不可用动作');
   if (!a.discards.includes(t) || (k === 'ting' && !Object.hasOwn(a.ting, t))) fail('这张牌不能这样打');
-  if (a.hu) p.dead = true;
+  if (a.hu) passWin(p, t, true);
   remove(p.hand, t);
   const hidden = k === 'ting';
   if (hidden) {
@@ -374,7 +416,6 @@ export function act(r, i, b, now = stamp()) {
   p.river.push({ t, hidden, taken: false });
   g.last = { seat: i, t: hidden ? -1 : t };
   g.drawn = null;
-  p.afterKong = false;
   if (hidden) draw(r, (i + 1) % 4, false, now);
   else ask(r, i, t, false, now);
 }
@@ -439,6 +480,29 @@ export function updateRoom(r, i, b, now = stamp()) {
       act(r, i, b, now);
   }
 }
+// This also explains old finished rounds on read. It never alters a saved
+// transfer, or reveals another player's waits before the hand is over.
+function roundRuling(g) {
+  const { winner, source, tile } = g.result;
+  const ruling = { nextDealer: g.matchFinal ? null : g.nextDealer, intercepted: [], factors: [] };
+  if (winner === null) return ruling;
+  const value = eligibleWin(g.players[winner], tile, source === null);
+  if (value) ruling.factors = value.factors;
+  if (source === null) return ruling;
+  for (let step = 1; step < 4; step++) {
+    const seat = (winner + step) % 4;
+    if (seat === source) break;
+    const other = eligibleWin(g.players[seat], tile);
+    if (!other) continue;
+    const { row, label } = settle({
+      value: other, winner: seat, dealer: g.dealer, from: source,
+      fromTing: g.players[source].ting, rob: g.result.rob ?? g.result.title.endsWith('抢杠胡'),
+    });
+    ruling.intercepted.push({ seat, row, label });
+  }
+  return ruling;
+}
+
 export function view(r, i) {
   const g = r.game,
     seats = r.seats.map(
@@ -449,7 +513,7 @@ export function view(r, i) {
           ...(r.practice && s.bot ? { bot: true } : {}),
           score: s.score,
           ready: s.ready,
-          wind: WIND[(z - (g?.dealer || 0) + 4) % 4],
+          wind: WIND[windIndex(z, g?.dealer || 0)],
         },
     );
   const base = {
@@ -471,7 +535,8 @@ export function view(r, i) {
   };
   if (!g) return base;
   const q = g.claims,
-    end = r.phase === 'result';
+    end = r.phase === 'result',
+    canPassWin = q ? !q.replies[i] && q.opts[i]?.includes('hu') : g.turn === i && g.turnActions?.hu;
   return {
     ...base,
     game: {
@@ -489,6 +554,8 @@ export function view(r, i) {
       drawn: g.turn === i && !q ? g.drawn : null,
       due: g.due,
       result: g.result,
+      ruling: end ? roundRuling(g) : undefined,
+      dragonWaits: canPassWin ? dragonWaitsAfterPass(g.players[i], q ? q.t : g.drawn, !q) : undefined,
       claims: q
         ? { from: q.from, t: q.t, rob: q.rob, responded: !!q.replies[i], options: q.replies[i] ? [] : q.opts[i] || [] }
         : null,
@@ -498,6 +565,7 @@ export function view(r, i) {
         tiles: z === i || end ? p.hand : undefined,
         ws: z === i && p.ting ? p.ws : undefined,
         dead: z === i ? p.dead : undefined,
+        dragonOnly: z === i ? !!p.dragonOnly : undefined,
         ting: p.ting,
         meld: p.meld.map((m) => ({ ...m, t: m.kind === 'an' && z !== i && !end ? -1 : m.t })),
         river: p.river.map((d) => ({ t: d.hidden && !end ? -1 : d.t, taken: d.taken, hidden: d.hidden })),

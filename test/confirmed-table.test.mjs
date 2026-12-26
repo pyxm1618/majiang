@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { win, settle } from '../rules.mjs';
+import { win, settle, classicPayment, waits, tingOptions } from '../rules.mjs';
+import { settleLedger } from '../ledger.mjs';
 import { SCOREBOOK } from '../public/scorebook.js';
 import { scoreSheet } from '../public/score-sheet.js';
 
@@ -88,4 +89,63 @@ test('从具体手牌识别到六种支付方向，逐行覆盖 36 种牌型', (
       assert.deepEqual(result.delta, [...charges.map((n) => (n ? -n : 0)), charges.reduce((a, b) => a + b, 0)], label);
     }
   }
+});
+
+test('36 行牌型遍历庄位、赢家、出牌人及上架、未上架、抢杠、自摸共 5760 笔，逐席核对收付', () => {
+  const seats = [0, 1, 2, 3];
+  let cases = 0;
+  for (const [index, [id, [hand, tile, pungs]]] of Object.entries(examples).entries()) {
+    const value = win(hand, tile, pungs.map((t) => ({ kind: 'peng', t })));
+    const [, label, ...cells] = approved[index];
+    for (const dealer of seats) for (const winner of seats) {
+      const banker = winner === dealer;
+      for (const from of [null, ...seats.filter((i) => i !== winner)]) {
+        for (const type of from === null ? ['自摸'] : ['已听', '未听', '抢杠']) {
+          const pack = type === '未听' || type === '抢杠';
+          const bill = settle({ value, winner, dealer, from, fromTing: type === '已听', rob: type === '抢杠' });
+          const column = (pack ? 2 : type === '自摸' ? 4 : 0) + Number(banker);
+          const charges = cells[column].split('/').map(Number);
+          const expected = [0, 0, 0, 0];
+          if (pack) expected[from] = -charges[0];
+          else {
+            const others = seats.filter((i) => i !== winner && i !== dealer);
+            others.forEach((i, j) => (expected[i] = -charges[banker ? 0 : j]));
+            if (!banker) expected[dealer] = -charges[2];
+          }
+          expected[winner] = -expected.reduce((x, y) => x + y);
+          assert.equal(bill.row, id, label);
+          assert.equal(bill.column, ['闲家点胡', '庄家点胡', '大包', '包庄', '闲家自摸', '庄家自摸'][column]);
+          assert.deepEqual(bill.delta, expected, label);
+          const ledger = settleLedger([100, 100, 100, 100], bill.delta, winner);
+          assert.deepEqual(ledger.after, expected.map((v) => 100 + v));
+          assert.equal(ledger.after.reduce((a, b) => a + b), 400);
+          cases++;
+        }
+      }
+    }
+  }
+  assert.equal(cases, 5760);
+});
+
+test('无效赢家、庄位、来源、未确认的上架状态或空赢分不能记账', () => {
+  const context = { winner: 1, dealer: 0, from: 2, fromTing: false };
+  for (const bad of [
+    { winner: -1 }, { winner: 2 }, { dealer: 4 }, { dealer: '0' }, { from: undefined }, { from: -1 },
+    { fromTing: undefined }, { fromTing: 'false' }, { rob: 'no' }, { from: null, rob: true },
+  ]) assert.throws(() => classicPayment('purePung', { ...context, ...bad }), /座位|点炮|上架|抢杠/);
+  assert.throws(() => settleLedger([100, 100, 100, 100], [0, 0, 0, 0], 1), /凭证/);
+  assert.throws(() => settleLedger([100, 100, 200, ,], [0, 0, 0, 0], null), /账目/);
+  assert.throws(() => settleLedger([100, 100, 100, 100], [-13, 13, , 0], 1), /凭证/);
+});
+
+test('非法吃牌、错误牌号或第五张不可借报听和胡牌进入计分', () => {
+  const valid = [{ kind: 'peng', t: 13 }, { kind: 'ming', t: 33 }];
+  for (const bad of [{ kind: 'chi', t: 3 }, { kind: 'an', t: -1 }, { t: 10 }, null]) {
+    const melds = [bad, ...valid];
+    assert.equal(win([0, 1, 31, 31], 2, melds), null);
+    assert.deepEqual(waits([0, 1, 31, 31], melds), []);
+    assert.deepEqual(tingOptions([0, 1, 31, 31, 9], melds), {});
+  }
+  assert.deepEqual(tingOptions([0, 1, 31, 31, 33], [{ kind: 'an', t: 3 }, ...valid]), {});
+  assert.deepEqual(tingOptions([0, 1, 31, 31, -1], [{ kind: 'an', t: 3 }, ...valid]), {});
 });

@@ -62,7 +62,15 @@ export function counts(hand) {
   return a;
 }
 const tileTypes = (h, m) => [...h, ...m.flatMap((z) => Array(z.kind === 'peng' ? 3 : 4).fill(z.t))];
+function validMelds(melds) {
+  if (!Array.isArray(melds) || melds.length > 4) return false;
+  for (const m of melds) {
+    if (!validTile(m?.t) || !['peng', 'an', 'ming', 'bu'].includes(m.kind)) return false;
+  }
+  return true;
+}
 export function missing(h, m = []) {
+  if (!validMelds(m) || !Array.isArray(h) || !h.every(validTile)) return false;
   return (
     new Set(
       tileTypes(h, m)
@@ -98,7 +106,7 @@ function arrangements(c, sets, out, rem) {
   }
 }
 function decomps(h, m) {
-  if (h.length !== 14 - 3 * m.length || !missing(h, m)) return [];
+  if (!missing(h, m) || h.length !== 14 - 3 * m.length) return [];
   const all = counts(tileTypes(h, m));
   if (!all.length || all.some((x) => x > 4)) return [];
   let c = counts(h),
@@ -115,7 +123,7 @@ function decomps(h, m) {
   return out;
 }
 export function rawWaits(h, m = []) {
-  if (h.length !== 13 - 3 * m.length || !missing(h, m)) return [];
+  if (!missing(h, m) || h.length !== 13 - 3 * m.length) return [];
   const c = counts(tileTypes(h, m)),
     v = [];
   for (let i = 0; i < 34; i++) if (c[i] < 4 && decomps([...h, i], m).length) v.push(i);
@@ -137,7 +145,7 @@ export function waits(hand, melds = []) {
 // A hand can decompose in several ways. Identify the most specific matching
 // rows here, then always settle from the signed-off table, including packages.
 export function win(hand, tile, melds = []) {
-  if (!validTile(tile)) return null;
+  if (!Array.isArray(hand) || !validTile(tile)) return null;
   const full = [...hand, tile],
     forms = decomps(full, melds);
   if (!forms.length) return null;
@@ -159,8 +167,8 @@ export function win(hand, tile, melds = []) {
     ),
   );
   const rows = [];
-  const tags = Number(closed) + Number(simple) + Number(!!shape);
-  rows.push(['plain', 'good', 'double', 'triple'][tags]);
+  const factors = [closed && '门清', simple && '断幺', shape].filter(Boolean);
+  rows.push(['plain', 'good', 'double', 'triple'][factors.length]);
   if (pung) rows.push(simple ? (closed ? 'pungClosedSimple' : 'pungSimple') : 'pung');
   const extra = closed && (shape || simple) ? 'Two' : closed || shape || simple ? 'One' : '';
   if (pure || mixed) {
@@ -177,11 +185,14 @@ export function win(hand, tile, melds = []) {
     if (shape === '单钓') rows.push(closed ? 'honorClosedWait' : 'honorWait');
     else rows.push(closed ? 'honorClosedPung' : 'honorPung');
   }
-  return { rows, shape, waits: waiting };
+  return { rows, shape, factors, waits: waiting, dragon };
 }
 
 export function tingOptions(full, melds = []) {
   const out = {};
+  if (!Array.isArray(full) || !validMelds(melds) || full.length !== 14 - 3 * melds.length) return out;
+  const all = counts(tileTypes(full, melds));
+  if (!all.length || all.some((n) => n > 4)) return out;
   for (const tile of new Set(full)) {
     const rest = [...full];
     rest.splice(rest.indexOf(tile), 1);
@@ -191,8 +202,13 @@ export function tingOptions(full, melds = []) {
   return out;
 }
 
+const validSeat = (seat) => Number.isInteger(seat) && seat >= 0 && seat < 4;
 export function classicPayment(row, { winner, dealer, from, fromTing, rob = false }) {
   if (!Object.hasOwn(SCOREBOOK, row)) throw Error('未知计分牌型');
+  if (!validSeat(winner) || !validSeat(dealer)) throw Error('赢家或庄家座位无效');
+  if (from !== null && (!validSeat(from) || from === winner)) throw Error('点炮座位无效');
+  if (from !== null && typeof fromTing !== 'boolean') throw Error('点炮者上架状态不明');
+  if (typeof rob !== 'boolean' || (rob && from === null)) throw Error('抢杠来源无效');
   const [, name, open, banker, packOpen, packBanker, draw, drawBanker] = SCOREBOOK[row];
   const isDealer = winner === dealer,
     tsumo = from === null,
@@ -210,11 +226,13 @@ export function classicPayment(row, { winner, dealer, from, fromTing, rob = fals
         ? draw
         : open;
   if (pack) delta[from] = -payment;
-  else
+  else {
+    let idle = 0;
     for (let i = 0; i < 4; i++) {
       if (i === winner) continue;
-      delta[i] = -(isDealer ? payment : payment[i === dealer ? 2 : 0]);
+      delta[i] = -(isDealer ? payment : payment[i === dealer ? 2 : idle++]);
     }
+  }
   delta[winner] = -delta.reduce((a, b) => a + b, 0);
   const column = pack
     ? isDealer

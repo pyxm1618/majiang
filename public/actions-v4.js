@@ -103,5 +103,35 @@
   function passAcknowledged(s) {
     if (s.phase === 'play' && s.game.claims?.responded) yuSound.click('pass');
   }
-  window.JCAction = { markup, observe, derive, passAcknowledged };
+  function passWarning(waits) {
+    return waits?.length
+      ? '本盘只能胡一条龙，等' + waits.map((t) => tileNames[t]).join('、') + '。'
+      : '本盘不能再胡。';
+  }
+  function receiptNote(s) {
+    const { result: w, ruling, dealer, kongs, players } = s.game;
+    if (!ruling) return w.note;
+    const wind = (seat) => '东南西北'[(seat - dealer + 4) % 4] + '家';
+    const next = ruling.nextDealer === null ? '' : ruling.nextDealer === dealer ? '东家连庄。' : '本局南家接庄。';
+    if (w.winner === null) return '荒庄，本局不计分。' + (kongs ? '有杠，' : '无杠，') + next;
+    const rob = w.rob ?? w.title.endsWith('抢杠胡');
+    const payer = w.source === null ? '' : wind(w.source);
+    const play = payer ? payer + (rob ? '补杠' : '打出') : wind(w.winner) + '自摸';
+    let note = play + tileNames[w.tile];
+    if (ruling.intercepted.length) {
+      const later = ruling.intercepted
+        .map(({ seat, label }) => (seat === s.seat ? '你' : wind(seat)) + '的' + label)
+        .join('、');
+      note += '，按逆时针' + wind(w.winner) + '在前，' + later + '被截胡';
+    }
+    note += '。';
+    if (w.pack) {
+      note += payer + (rob ? '被抢杠' : '未上架') + '，' + w.column + '应付 ' + w.nominal[w.winner] + ' 点。';
+    } else {
+      if (payer && players[w.source].ting) note += payer + '已上架，';
+      note += '三家分付，合计应收 ' + w.nominal[w.winner] + ' 点。';
+    }
+    return note + next;
+  }
+  window.JCAction = { markup, observe, derive, passAcknowledged, passWarning, receiptNote };
 })();

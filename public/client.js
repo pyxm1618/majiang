@@ -179,15 +179,16 @@ async function scores(highlight = false) {
 }
 function rulesInfo() {
   modal(`<h2>开门与玩法</h2>
- <h3>定庄和开门</h3><p>第一局随机定庄。庄家为东，逆时针依次为南、西、北。庄胡连庄，闲胡轮庄。荒庄无杠连庄，有杠轮庄。</p>
+ <h3>定庄和开门</h3><p>第一局随机定庄。庄家坐东，拿 14 张先打，其余各拿 13 张。出牌逆时针依次为东、南、西、北。庄家胡就连庄，任一闲家胡都由本局南家接庄。荒庄无杠连庄，有杠由南家接庄。</p>
  <p>每家 17 墩，每墩两张。先由庄家点「掷骰子」，从庄家算一，逆时针数到谁，谁点第二次。掷出 5 或 9 时仍由庄家点第二次。首掷 5、9 回到东，2、6、10 对应南，3、7、11 对应西，4、8、12 对应北。</p>
- <p>合计两掷点数，从第二掷那家右手边向左数过相应墩数。数完一面转下一面，庄从下一墩起牌。四人轮流各取两墩，共三轮。庄跳拿两张上层，闲家依次各取一张。</p>
+ <p>两掷合计，从第二掷那家右手边向左数过相应墩数，沿牌墙顺时针取牌。庄从下一墩起牌。四人轮流各取两墩，共三轮。庄跳拿两张上层，闲家依次各取一张。</p>
  <h3>上架、胡牌和留墩</h3>
  <p>万、筒、条至少缺一门。能碰、杠，不能吃。选好要暗扣的牌，点报听。上架首张不应牌，之后不碰、不杠，摸什么打什么。先听才可胡，两面也能胡。</p>
- <p>边、坎、吊按唯一听口计一项。过胡后本局不能再胡。过碰后再摸到牌前不能碰同一张。多人胡时逆时针近家优先，只可抢补杠。无杠或一杠留七墩，之后每杠多留一墩，尾部单张另留。</p>
+ <p>同一张牌只胡一家。先胡再杠碰，从出牌人的下家起逆时针依次询问，前一家过了才轮到后面的人。截胡看顺位，牌大、庄家或先点都不优先。只能抢补杠。</p>
+ <p>过胡后本盘不能再胡。唯一例外是过了非龙，原来另有一条龙听口，此后只能胡龙。例如一二三、五六、七八九万，过七万后只胡四万。过碰后再摸牌前不能碰同一张。无杠或一杠留七墩，之后每杠多留一墩，尾部单张另留。</p>
  <h3>按点数表结算</h3>
- <p>缺一色的小项是门清、断幺、边坎吊。零项烂胡，一项好胡，两项或三项按表。凑一色为一种数字花色加字牌。风一色单钓将按风吊，对倒按风碰。多种成牌取应收高的一行。</p>
- <p>已听点炮各家分付。未听点炮或抢补杠一人包付。杠上开花查自摸栏，不另加表外杠分。每人 100 点，支付以余额为限，有人清零本场结束。</p>
+ <p>缺一色的小项是门清、断幺、单口边坎吊。零项烂胡，一项好胡，两项或三项按表。过牌等龙不会多算单口。凑一色为一种数字花色加字牌。风一色单钓将按风吊，对倒按风碰。多种成牌取应收高的一行。</p>
+ <p>已上架点炮三家分付。未上架点炮或被抢补杠，由一人包付，闲家胡用大包，庄家胡用包庄。自摸直接查自摸栏。上架后不能杠，没有杠上开花，不另加杠分。每人 100 点，支付以余额为限，有人清零本场结束。</p>
  <p>真人超时只提醒，不代打。原浏览器打开原链接可回座，房间 12 小时无操作过期。</p>
  <button class="glass" data-k="scoresheet">返回点数表</button>`);
 }
@@ -343,7 +344,7 @@ function play() {
         : '等待' + E(s.seats[g.turn].name) + '出牌';
   const ws = me.ting ? me.ws : acts?.ting[selected];
   const waits = ws?.length
-    ? `<div class="listening"><b>${me.dead ? '本局已过胡' : me.ting ? '已听' : '报听后'}</b>${!me.dead ? ws.map((t) => face(t)).join('') : ''}</div>`
+    ? `<div class="listening"><b>${me.dead ? '本局已过胡' : me.dragonOnly ? '只等龙' : me.ting ? '已听' : '报听后'}</b>${!me.dead ? ws.map((t) => face(t)).join('') : ''}</div>`
     : '';
   if (!$('#world')) {
     app.className = 'tablepage';
@@ -386,6 +387,7 @@ function result() {
   const tiles = winner === null ? [] : [...g.players[winner].tiles].sort((a, b) => a - b);
   if (winner !== null && w.source === null) tiles.splice(tiles.indexOf(w.tile), 1);
   const score = (v) => (v > 0 ? '+' + v : v);
+  const factors = ['good', 'double', 'triple'].includes(w.row) ? g.ruling?.factors.join('、') : '';
   app.className = 'resultpage';
   const ready = s.seats.every((p, i) => p && (i === s.host || p.ready));
   const pending = s.seats.filter((p, i) => p && i !== s.host && !p.ready).length;
@@ -418,9 +420,9 @@ function result() {
          .join('')}${tiles.map((t) => face(t)).join('')}${face(w.tile, 'recent')}</div>`
      : ''
  }
- <div class="fan">${w.items.map(([k, v]) => `<span>${E(k)} <b>${E(v)}</b></span>`).join('')}</div>
+ <div class="fan">${w.items.map(([k, v], i) => `<span>${E(k)} <b>${E(i === 0 && factors ? factors : v)}</b></span>`).join('')}</div>
  ${w.row ? '<button class="explain-row" data-k="scoresheet" data-result>核对本局点数</button>' : ''}
- <p>${E(w.note)}${w.source != null ? ' · 来自 ' + E(w.players[w.source]) : ''}</p>
+ <p>${E(window.JCAction.receiptNote(s))}</p>
  ${done ? `<p>清零 · ${w.zeroSeats.map((i) => E(w.players[i])).join('、')}　合计 ${w.total} 点</p>` : ''}
  ${w.nominal?.some((v, i) => v !== w.delta[i]) ? `<p>余额封顶，赢家应收 ${w.nominal[winner]} 点，实收 ${w.delta[winner]} 点。</p>` : ''}
  <div class="scores">${w.after
@@ -429,7 +431,7 @@ function result() {
    .map(
      (i) =>
        `<div class="${winner === i ? 'won' : ''}">${portrait(i)}<b>${E((done ? '第' + w.ranks[i] + '名 · ' : '') + w.players[i])}</b>
- <small>${[i === s.seat ? '我' : '', winner === i ? '赢家' : '', i === g.dealer ? '庄家' : '', playerState(i)].filter(Boolean).join(' · ')}</small>
+ <small>${[i === s.seat ? '我' : '', i === g.dealer ? '东庄' : '东南西北'[(i - g.dealer + 4) % 4] + '家', winner === i ? '赢家' : '', playerState(i)].filter(Boolean).join(' · ')}</small>
  <span>余额 ${w.after[i]}${w.nominal[i] !== w.delta[i] ? ' · 应' + (w.nominal[i] > 0 ? '收' : '付') + Math.abs(w.nominal[i]) : ''}</span>
  <strong>${score(w.delta[i])}</strong></div>`,
    )
@@ -628,7 +630,7 @@ function submitMove(type, tile) {
     (type === 'pass' && state.game.claims?.options.includes('hu')) ||
     (type === 'discard' && state.game.actions?.hu)
   ) {
-    modal(`<h2>放弃胡牌</h2><p>现在可以胡牌。${type === 'pass' ? '过牌' : '打出这张牌'}后，本盘不能再胡。</p>
+    modal(`<h2>放弃胡牌</h2><p>现在可以胡牌。${type === 'pass' ? '过牌' : '打出这张牌'}后，${E(window.JCAction.passWarning(state.game.dragonWaits))}</p>
   <div class="doors"><button class="glass" id="confirm-pass">确认放弃</button><button class="gold" data-k="back">再想想</button></div>`);
     $('#confirm-pass').onclick = () => {
       closeSheet();

@@ -21,7 +21,21 @@ test('不报听不可胡；不得吃、抢回合、重复打牌',()=>{const r=se
 test('公开视图不泄露：他人手牌、牌墙、凭证、暗杠牌、报听扣牌',()=>{const r=setup();r.game.players[0].meld.push({kind:'an',t:22});r.game.players[0].river.push({t:16,hidden:true,taken:false});const v=view(r,1);assert.equal(v.game.players[0].tiles,undefined);assert.equal(v.game.players[0].meld[0].t,-1);assert.equal(v.game.players[0].river[0].t,-1);assert(!JSON.stringify(v).includes(r.seats[0].token));assert(!('wall'in v.game));assert(!('turnActions'in v.game));assert(v.game.players[1].tiles)});
 function manualClaim(rob=false){const r=setup();const g=r.game;g.turn=0;g.players[0].ting=false;g.players[0].river=[{t:2,hidden:false,taken:false}];g.claims={from:0,t:2,rob,opts:{1:['hu'],2:['hu'],3:['peng']},replies:{},since:1000};for(const i of [1,2])Object.assign(g.players[i],{ting:true,dead:false,ws:[2],hand:[0,1,31,31],meld:M});return r}
 test('应牌优先、同时胡就近截胡，不取决于网络先后',()=>{const r=manualClaim();let turn=r.turnSeq;act(r,3,{type:'peng',turn},1000);act(r,2,{type:'hu',turn},1000);assert.equal(r.phase,'play');act(r,1,{type:'hu',turn},1000);assert.equal(r.game.result.winner,1)});
-test('抢补杠成功不把原碰转为杠；漏胡后弃胡',()=>{const r=manualClaim(true),g=r.game;g.players[0].meld=[{kind:'peng',t:2}];g.claims.opts={1:['hu'],2:['hu']};const v=r.turnSeq;act(r,1,{turn:v,type:'pass'},1000);assert(g.players[1].dead);act(r,2,{turn:v,type:'hu'},1000);assert.equal(g.result.winner,2);assert.match(g.result.title,/抢杠胡/);assert.equal(g.players[0].meld[0].kind,'peng')});
+test('抢补杠成功不把原碰转为杠；漏胡后弃胡', () => {
+  const r = manualClaim(true), g = r.game;
+  // The fourth three-wan must still be in the declarer's hand until the claim resolves.
+  Object.assign(g.players[0], { hand: [2, 4, 5, 6, 9, 10, 11, 13, 14, 15, 16], meld: [{kind:'peng',t:2}], river: [] });
+  g.drawn = 2;
+  g.claims.opts = {1:['hu'], 2:['hu']};
+  const turn = r.turnSeq;
+  act(r, 1, {turn, type:'pass'}, 1000);
+  assert(g.players[1].dead);
+  act(r, 2, {turn, type:'hu'}, 1000);
+  assert.equal(g.result.winner, 2);
+  assert.match(g.result.title, /抢杠胡/);
+  assert.equal(g.players[0].meld[0].kind, 'peng');
+  assert(!g.players[0].hand.includes(2));
+});
 test('真人迟到仍能自行操作；局中不能加入、开第二局或离席',()=>{const r=setup(),before=structuredClone(r),who=r.game.turn;assert.throws(()=>join(r,'五'));assert.throws(()=>start(r));assert.throws(()=>updateRoom(r,who,{type:'leave',matchId:1,round:1}));view(r,who);assert.deepEqual(r,before);act(r,who,sampleMove(r,who),r.game.due+7200001);assert(r.turnSeq>before.turnSeq)});
 test('40 个可重复种子的完整对局：包括胡和荒庄；每次操作后牌守恒、合法座位、零和结算',()=>{let outcomes={win:0,draw:0};for(let seed=1;seed<=40;seed++){let r=setup(seed,seed%2===0),steps=0;while(r.phase==='play'&&steps++<360){const g=r.game;const i=g.claims?+Object.keys(g.claims.opts).find(k=>!g.claims.replies[k]):g.turn,b=sampleMove(r,i);assert(b);act(r,i,b,1000);if(r.phase==='play'){const all=[...g.wall,...g.players.flatMap(p=>[...p.hand,...p.river.filter(d=>!d.taken).map(d=>d.t),...p.meld.flatMap(m=>Array(m.kind==='peng'?3:4).fill(m.t))])];assert.deepEqual(counts(all),Array(34).fill(4))}}assert.equal(r.phase,'result');assert.equal(r.game.result.delta.reduce((s,x)=>s+x,0),0);outcomes[r.game.result.winner===null?'draw':'win']++}assert(outcomes.win&&outcomes.draw);console.log('40 局：',outcomes)});
 
