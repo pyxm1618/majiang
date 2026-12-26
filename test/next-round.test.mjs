@@ -84,8 +84,9 @@ test('有人清零须四人同意再开一场。退出一席后禁止重开，�
   await send(3);
   assert.equal(snapshot().phase, 'result');
   const board = (await send(0)).state.game.scoreboard;
-  assert.deepEqual(board.totals, before.game.result.after);
-  assert.deepEqual(board.net, board.totals.map(v => v - 50));
+  assert.deepEqual(board.totals, before.game.result.after.map(v => v - 50));
+  assert.deepEqual(board.rows[0].changes, board.totals);
+  assert.deepEqual(board.live.changes, [0, 0, 0, 0]);
   assert.equal(board.rows.length, 1);
   const next = snapshot();
   assert.equal(next.matchId, before.matchId + 1);

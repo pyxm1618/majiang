@@ -95,7 +95,7 @@ test('原桌重开换风、换对家，首庄坐东，累计分跟人而不是�
       r.seats.forEach((p, i) => {
         p.ready = false;
         p.score = scores[i];
-        totals[tokens.indexOf(p.token)] += p.score;
+        totals[tokens.indexOf(p.token)] += p.score - 50;
       });
       for (const i of [2, 0, 3, 1]) {
         updateRoom(r, i, { type: 'rematch', on: true, matchId: m, round: 1 });
@@ -122,12 +122,10 @@ test('原桌重开换风、换对家，首庄坐东，累计分跟人而不是�
         assert.equal(board.me, tokens.indexOf(old[j]));
         assert.deepEqual(board.names, ['甲', '乙', '丙', '丁']);
         assert.equal(board.rows.length, m);
-        assert.deepEqual(board.live.scores, [50, 50, 50, 50]);
+        assert.deepEqual(board.live.changes, [0, 0, 0, 0]);
+        assert.equal(board.avatars[board.me], tokens.indexOf(old[j]));
         assert.deepEqual(board.totals, totals);
-        assert.deepEqual(
-          board.net,
-          totals.map((v) => v - 50 * m),
-        );
+        assert.equal(board.totals[board.me], board.rows.reduce((sum, row) => sum + row.changes[board.me], 0));
       }
     }
   }

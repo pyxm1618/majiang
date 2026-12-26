@@ -80,24 +80,6 @@ function toolsBar() {
   return `<nav>${board + tool('rules', '点数表') + tool('settings', '牌桌设置') + tool('audio', '声音设置', yuSound.on() ? 'audio' : 'mute')}</nav>`;
 }
 
-function scoreBoard({ names, me, rows, live, totals, net }) {
-  const headers = names.map((name, i) => `<th scope="col">${E(name)}${i === me ? '<em>我</em>' : ''}</th>`).join('');
-  const line = (title, scores, base, kind = '') => {
-    const cells = scores.map(n => {
-      const delta = n - base;
-      const diff = `<span class="${delta > 0 ? 'won' : delta < 0 ? 'lost' : ''}">${delta > 0 ? '+' : ''}${delta}</span>`;
-      return `<td>${kind === 'net' ? diff : n + (kind === 'sum' ? '' : '<small>' + diff + '</small>')}</td>`;
-    });
-    return `<tr class="${kind}"><th scope="row">${title}</th>${cells.join('')}<td>${scores.reduce((a,b) => a+b, 0)}</td></tr>`;
-  };
-  const past = rows.map(row => line('第' + row.matchId + '场', row.scores, row.base)).join('');
-  const current = live ? line('第' + live.matchId + '场<small>进行中</small>', live.scores, live.base, 'live') : '';
-  const sums = rows.length ? line('合计', totals, 0, 'sum') + line('净输赢', net, 0, 'net') : '';
-  return `<section class="match-board"><h2>记分牌</h2>
-    <table><thead><tr><th>场次</th>${headers}<th>总分</th></tr></thead>
-    <tbody>${past}${current}</tbody><tfoot>${sums}</tfoot></table>
-    <p>小字为本场输赢，合计与净输赢只计已结束的场次。${(rows[0] ?? live).matchId > 1 ? '早期场次未保存。' : ''}</p></section>`;
-}
 function portrait(i, cl = '') {
   i = state?.game?.result?.avatars?.[i] ?? state?.seats[i]?.avatar ?? i;
   return `<span class="portrait p${i} ${cl}" aria-hidden="true"></span>`;
@@ -472,8 +454,12 @@ function accept(v, fresh = false) {
   }
   if (fresh || (before?.phase === 'result' && state.phase !== 'result')) closeSheet();
   render();
-  if (sheet.open && panel.querySelector('.match-board') && state.game?.scoreboard)
-    panel.innerHTML = scoreBoard(state.game.scoreboard);
+  const board = sheet.open && panel.querySelector('.board-scroll');
+  if (board && state.game?.scoreboard && JSON.stringify(before?.game?.scoreboard) !== JSON.stringify(state.game.scoreboard)) {
+    const top = board.scrollTop;
+    panel.innerHTML = window.JCResult.scoreBoard(state.game.scoreboard);
+    panel.querySelector('.board-scroll').scrollTop = top;
+  }
   if (fresh && state.practice) yuSound.speak('开局');
   else window.JCAction.observe(before, state);
 }
@@ -606,7 +592,7 @@ document.addEventListener('click', async (e) => {
       audioSheet();
       return;
     case 'board':
-      if (state?.game?.scoreboard) modal(scoreBoard(state.game.scoreboard));
+      if (state?.game?.scoreboard) modal(window.JCResult.scoreBoard(state.game.scoreboard));
       return;
     case 'ledger':
       if (state?.phase === 'result') modal(window.JCResult.details(state));

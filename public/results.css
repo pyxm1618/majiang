@@ -339,19 +339,106 @@
 }
 
 .stage3 nav .board-link{width:auto;aspect-ratio:auto;align-self:stretch;padding:0 .75em;border-radius:9px;font:600 clamp(13px,1.9dvh,19px)/1 sans-serif}
-#sheet:has(.match-board){width:min(94vw,720px)}
-.match-board table{width:100%;border-collapse:collapse;table-layout:fixed;text-align:center;font:500 clamp(13px,2.6vw,19px)/1.35 sans-serif;font-variant-numeric:tabular-nums}
-.match-board th,.match-board td{padding:.65em 0;border-bottom:1px solid #d2b0703b;overflow-wrap:anywhere}
-.match-board th{font-size:.88em;color:#f0d294}
-.match-board thead,.match-board tfoot{background:#e2b46614}
-.match-board em,.match-board small{display:block;font:normal .8em/1.35 sans-serif;color:#e4c189}
-.match-board .won{color:#84edc7}
-.match-board .lost{color:#ffaca1}
-.match-board .live{background:#489b9124}
-.match-board .net{font-weight:700}
-.match-board p{text-align:center}
+#sheet:has(.match-board){
+  --head:clamp(54px,9dvh,78px);width:min(94vw,760px);padding:5px;
+  border:1px solid #f5d596;border-radius:18px;background:#112f2c;
+  box-shadow:inset 0 0 0 3px #11211b,inset 0 0 0 4px #bb925b,0 20px 64px #0009;
+}
+#sheet:has(.match-board) .x{
+  top:calc(5px + var(--head)/2 - 21px);right:clamp(8px,2vw,18px);
+  width:42px;background:none;border:none;box-shadow:none;border-radius:50%;color:#ffde9e;
+}
+#sheet:has(.match-board) #panel{padding:0;overflow:hidden;max-height:none;border-radius:12px}
+.match-board{
+  --line:#a5844d5c;--photo:clamp(40px,min(12vw,9dvh),68px);
+  font-size:clamp(16px,min(4.75vw,3.1dvh),23px);
+}
+.board-heading{
+  display:flex;align-items:center;height:var(--head);gap:clamp(10px,2.6vw,24px);
+  padding:0 clamp(54px,8vw,78px) 0 clamp(15px,3vw,30px);
+  background:linear-gradient(105deg,#083531,#174942 54%,#0b332e);border-bottom:1px solid #e6c98566;
+}
+.board-heading h2{
+  font:normal clamp(27px,5.4dvh,42px)/1 Brush,ResultBrush,'Kaiti SC',STKaiti,KaiTi,serif;
+  margin:0;letter-spacing:.06em;color:#ffe4a3;text-shadow:0 2px 2px #2a1a0d;white-space:nowrap;
+}
+.board-heading i{flex:1;height:1px;background:linear-gradient(90deg,#edc676,#e1c58544)}
+.board-heading i:before{content:'';display:block;width:6px;height:6px;transform:translateY(-42%) rotate(45deg);background:#f6d799}
+.board-status{display:flex;align-items:center;gap:.56em;font-size:clamp(13px,2.2dvh,17px);font-weight:550;color:#ffe7b7;white-space:nowrap}
+.board-status.active{color:#bcf6dc}
+.board-status.active:before{content:'';width:.48em;aspect-ratio:1;border-radius:50%;background:#8ff6be;box-shadow:0 0 10px #78ffd190}
+.board-scroll{
+  --available:calc(92dvh - 12px - var(--head));--players:calc(var(--photo) + 2.85em);
+  --live:0px;--row:2.6em;--sum:3em;
+  overflow:auto;overscroll-behavior:contain;max-height:var(--available);
+  scrollbar-width:thin;scrollbar-color:#b79254 #163431;
+}
+.board-scroll:has(thead td){--live:1.8em}
+/* Reserve the player strip and total, then fit whole history rows between them. */
+@supports (height:round(down,10px,2px)){
+  .board-scroll:has(tfoot){
+    --fixed:calc(var(--players) + var(--live) + var(--sum));
+    max-height:calc(var(--fixed) + round(down,var(--available) - var(--fixed),var(--row)));
+    scroll-padding-top:calc(var(--players) + var(--live));scroll-snap-type:y proximity;
+  }
+  .match-board tbody tr{scroll-snap-align:start}
+}
+.match-board table{
+  table-layout:fixed;border-collapse:separate;border-spacing:0;font:inherit;
+  --win:#00734f;--loss:#ba352f;--even:#655d50;
+}
+.match-board th,.match-board td{text-align:center;border:0;padding:0;line-height:1.3}
+.match-board th{font-size:.83em;font-weight:600;color:#70492d}
+.match-board td{font-family:'Helvetica Neue',Arial,sans-serif;font-weight:600;font-variant-numeric:tabular-nums}
+.match-board .won{color:var(--win)}
+.match-board .lost{color:var(--loss)}
+.match-board .even{color:var(--even)}
+.match-board thead,.match-board tfoot{position:sticky;z-index:1}
+.match-board thead{
+  top:0;--win:#7cf0b4;--loss:#ff9c90;--even:#fff0c9;
+  background:linear-gradient(90deg,#032b2b66,#042d2ce8 25%,#052e2bd6),url('/crane.webp') center 35%/cover;
+}
+.match-board thead th{position:static;background:transparent;color:#ffefc8;text-shadow:0 1px 3px #112118}
+.match-board thead tr:first-child{height:var(--players)}
+.match-board thead tr:first-child th{vertical-align:bottom;padding-bottom:.68em}
+.match-board thead:has(td) tr:first-child th{padding-bottom:.21em}
+.match-board thead th:first-child{width:17%;color:#f2d49c}
+.board-face{position:relative;display:block;width:var(--photo);margin:0 auto .46em}
+.board-face .portrait{
+  width:100%;aspect-ratio:1;background-image:url('/avatar.webp');border-radius:50%;
+  box-shadow:0 0 0 1px #57401e,0 0 0 2px #ebcb87,0 4px 10px #051c1cb0;
+}
+.board-face em{
+  display:grid;place-items:center;position:absolute;top:-.32em;right:-.58em;
+  width:1.62em;aspect-ratio:1;border-radius:50%;background:linear-gradient(#ffe9a8,#e5ad5f);color:#4c2811;
+  box-shadow:0 0 0 1.5px #17342d,0 1px 4px #102918;font:700 clamp(11px,1.7dvh,14px)/1 sans-serif;text-shadow:none;
+}
+.board-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 .2em}
+.match-board thead tr+tr{height:var(--live)}
+.match-board thead tr+tr>*{vertical-align:top}
+.match-board thead tr+tr th{line-height:1.56}
+.match-board tbody{background:linear-gradient(105deg,#faebcb,#fffaeb 48%,#f9edcf)}
+.match-board tbody tr{height:var(--row)}
+.match-board tbody tr+tr>*{border-top:1px solid var(--line)}
+.match-board tfoot{
+  bottom:0;background:linear-gradient(110deg,#f0d39b,#f8e5bb 50%,#efd49e);
+  box-shadow:0 -1px #bc9255,inset 0 2px #fff2cc;
+}
+.match-board tfoot tr{height:var(--sum)}
+.match-board tfoot th{color:#582e14;font-size:.92em;letter-spacing:.08em}
+.match-board tfoot td{font-weight:700;font-size:1.13em}
+@media(max-height:510px){
+  #sheet:has(.match-board){--head:42px}
+  .match-board{--photo:clamp(28px,9dvh,40px)}
+  .board-heading h2{font-size:25px}
+  .board-scroll{--players:calc(var(--photo) + 2.45em);--row:2.1em;--sum:2.4em}
+  .board-scroll:has(thead td){--live:1.55em}
+  .match-board thead tr:first-child th{padding-bottom:.38em}
+  .match-board thead:has(td) tr:first-child th{padding-bottom:0}
+}
 @media(max-width:480px){
-  #panel:has(.match-board){padding-inline:6px}
+  .board-heading h2{font-size:clamp(24px,7.2vw,33px)}
+  .board-status{font-size:clamp(12px,3.5vw,15px)}
   .result-top nav:has([data-k=board]) svg,.result-top:has([data-k=board]) img{display:none}
   .result-top nav:has([data-k=board]){gap:.5em}
 }

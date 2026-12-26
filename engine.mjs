@@ -484,23 +484,25 @@ function matchRow(r, scores) {
   return { matchId: r.matchId, base: r.openingChips, scores: inPlayerOrder(r, scores) };
 }
 
+// Keep the receipt intact. Each match has its own opening balance, including old 100-point rooms.
+function matchChanges({ matchId, scores, base }) {
+  return { matchId, changes: scores.map(score => score - base) };
+}
+
 function scoreboard(r, i) {
   const g = r.game;
   const names = g.result?.players ?? r.seats.map(s => s.name);
+  const avatars = g.result?.avatars ?? r.seats.map((s, seat) => s?.avatar ?? seat);
   const current = matchRow(r, g.result?.after ?? r.seats.map(s => s.score));
-  const rows = [...(r.history ?? [])];
+  const rows = (r.history ?? []).map(matchChanges);
   // Pre-scoreboard saves can have a final receipt but no archived entry.
-  if (g.matchFinal && rows.at(-1)?.matchId !== r.matchId) rows.push(current);
+  if (g.matchFinal && rows.at(-1)?.matchId !== r.matchId) rows.push(matchChanges(current));
   const totals = [0, 0, 0, 0];
-  let base = 0;
-  for (const row of rows) {
-    base += row.base;
-    row.scores.forEach((n, k) => totals[k] += n);
-  }
+  for (const { changes } of rows) changes.forEach((n, k) => totals[k] += n);
   return {
-    names: inPlayerOrder(r, names), me: r.order?.[i] ?? i, rows,
-    live: g.matchFinal ? null : current,
-    totals, net: totals.map(n => n - base),
+    names: inPlayerOrder(r, names), avatars: inPlayerOrder(r, avatars), me: r.order?.[i] ?? i,
+    live: g.matchFinal ? null : matchChanges(current),
+    rows, totals,
   };
 }
 
