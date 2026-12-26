@@ -7,7 +7,7 @@
     pass: '过',
     an: '暗杠',
     bu: '补杠',
-    ting: '报听',
+    ting: '听',
     discard: '出牌',
   };
   function button(type, t = null, subtitle = '') {
@@ -45,46 +45,51 @@
     }
     return `<div class="moves" aria-label="本回合操作">${buttons.join('')}</div>`;
   }
-  function derive(before, s) {
-    if (!before || before.code !== s.code || s.seq <= before.seq) return;
+  function announcements(before, s) {
+    if (!before || before.code !== s.code || s.seq <= before.seq) return [];
     if (s.phase === 'lobby' && s.seats.some((p, i) => p && (!before.seats[i] || (p.ready && !before.seats[i].ready))))
-      return { kind: 'ready' };
-    if (!s.game) return;
-    const a = before.game,
-      b = s.game;
-    if (s.phase === 'roll' && before.phase !== 'roll') return { kind: 'deal', seat: b.dealer, call: '开局' };
-    if (before.phase !== 'play' || !a) return;
+      return [{ kind: 'ready' }];
+    if (s.phase === 'roll' && before.phase !== 'roll') return [{ kind: 'deal', call: '开局' }];
+    if (!before.game || !s.game || before.matchId !== s.matchId || before.round !== s.round ||
+        !['play', 'roll'].includes(before.phase) || !['play', 'result'].includes(s.phase)) return [];
+
+    // A claimed tile stays in its original river. Read only new entries, even when
+    // several actions arrived together. Never announce a concealed tile at showdown.
+    const events = [];
+    s.game.players.forEach((player, seat) => {
+      const prior = before.game.players[seat];
+      for (const tile of player.river.slice(prior.river.length)) {
+        if (tile.hidden && player.ting && !prior.ting)
+          events.push({ kind: 'ting', call: labels.ting, turn: tile.turn });
+        else if (!tile.hidden && tile.t >= 0)
+          events.push({ kind: 'wood', call: tileNames[tile.t], turn: tile.turn });
+      }
+      player.meld.forEach((meld, index) => {
+        const old = prior.meld[index];
+        if (!old) {
+          if (meld.kind === 'peng' || meld.kind === 'bu')
+            events.push({ kind: 'peng', call: labels.peng, turn: meld.turn });
+          else events.push({ kind: 'gang', call: meld.kind === 'an' ? labels.an : labels.gang, turn: meld.turn });
+        }
+        if (meld.kind === 'bu' && old?.kind !== 'bu')
+          events.push({ kind: 'gang', call: labels.bu, turn: meld.buTurn });
+      });
+    });
+    events.sort((a, b) => a.turn - b.turn);
     if (s.phase === 'result') {
-      const w = b.result;
-      if (w.winner === null) return { kind: 'pass', call: '荒庄' };
-      const call =
-        w.source == null
-          ? w.title.endsWith('杠上开花')
-            ? '杠上开花'
-            : '自摸'
-          : w.title.endsWith('抢杠胡')
-            ? '抢杠胡'
-            : '胡了';
-      return { kind: 'win', seat: w.winner, call };
+      const w = s.game.result;
+      if (w.winner === null) events.push({ kind: 'pass', call: '荒庄' });
+      else {
+        const call = w.source == null
+          ? w.title.endsWith('杠上开花') ? '杠上开花' : '自摸'
+          : w.rob || w.title.endsWith('抢杠胡') ? '抢杠胡' : '胡了';
+        events.push({ kind: 'win', call });
+      }
     }
-    if (s.phase !== 'play') return;
-    const changed = (pred) => b.players.findIndex((p, i) => pred(p, a.players[i]));
-    if (b.kongs > a.kongs) {
-      const seat = changed((p, q) => p.meld.some((m, j) => m.kind !== q.meld[j]?.kind));
-      const meld = b.players[seat]?.meld.find((m, j) => m.kind !== a.players[seat]?.meld[j]?.kind);
-      return { kind: 'gang', seat, call: meld?.kind === 'an' ? '暗杠' : meld?.kind === 'bu' ? '补杠' : '杠' };
-    }
-    const seat = changed((p, q) => p.meld.length > q.meld.length);
-    if (seat >= 0) return { kind: 'peng', seat, call: '碰' };
-    const who = changed((p, q) => p.ting && !q.ting);
-    if (who >= 0) return { kind: 'ting', seat: who, call: '报听' };
-    const last = b.last;
-    if (last && b.players[last.seat].river.length > a.players[last.seat].river.length) {
-      return { kind: 'wood', seat: last.seat, call: last.t >= 0 ? tileNames[last.t] : null };
-    }
+    return events;
   }
   function observe(before, s) {
-    const event = derive(before, s);
+    const events = announcements(before, s);
     if (
       before?.phase === 'play' &&
       s.phase === 'play' &&
@@ -96,16 +101,17 @@
         if (document.querySelector('#world')?.dataset.seq === seq) yuSound.click('draw');
       }, 410);
     }
-    if (!event) return;
-    if (event.kind === 'deal') {
-      yuSound.speak(event.call);
-      return;
+    for (const event of events) {
+      if (event.kind === 'deal') yuSound.speak(event.call);
+      else yuSound.event(event.kind, event.call);
     }
-    yuSound.event(event.kind, event.call);
-    if (s.phase !== 'play' || event.kind === 'wood') return;
+    const event = events.at(-1);
+    if (!event || s.phase !== 'play' || event.kind === 'wood') return;
     const flash = document.createElement('div');
     flash.className = 'callout ' + event.kind;
-    flash.innerHTML = `<span>${event.kind === 'deal' ? '第 ' + s.round + ' 局' : event.call}</span>`;
+    const label = document.createElement('span');
+    label.textContent = event.call;
+    flash.append(label);
     document.querySelector('.stage3')?.append(flash);
     setTimeout(() => flash.remove(), 1100);
   }
@@ -142,5 +148,5 @@
     }
     return note + next;
   }
-  window.JCAction = { isActive, turnLabel, markup, observe, derive, passAcknowledged, passWarning, receiptNote };
+  window.JCAction = { isActive, turnLabel, markup, observe, announcements, passAcknowledged, passWarning, receiptNote };
 })();

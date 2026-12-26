@@ -2,9 +2,12 @@ import test from 'node:test';import assert from 'node:assert/strict';import {spa
 test('实际 HTTP：四个独立客户端建房/入座/准备/整局结算；断线刷新、服务进程重启、多端抢座、非法操作及隐私',async()=>{const dir=await mkdtemp(path.join(os.tmpdir(),'yuci-test-'));let proc,url;async function boot(){proc=spawn(process.execPath,[new URL('../server.mjs',import.meta.url).pathname],{env:{...process.env,PORT:'0',HOST:'127.0.0.1',YUCI_DATA:dir},stdio:['ignore','pipe','pipe']});await new Promise((yes,no)=>{proc.stdout.on('data',c=>{const m=c.toString().match(/localhost:(\d+)/);if(m){url='http://127.0.0.1:'+m[1];yes()}});proc.once('error',no);proc.once('exit',c=>no(Error('server exit '+c)))})}async function stop(){if(proc&&proc.exitCode===null){const done=once(proc,'exit');proc.kill();await done}}
 async function call(op,p,token){const is=op.startsWith('state?');let res=await fetch(url+'/api/'+op,{method:is?'GET':'POST',headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},...(!is?{body:JSON.stringify(p)}:{})});return [res.status,await res.json()]}
 try{await boot();assert.equal((await fetch(url+'/')).status,200);const [cs,host]=await call('create',{name:'测试甲',cfg:{rounds:1}});assert.equal(cs,201);let code=host.state.code;
-const asset=await fetch(url+'/tiles.mp3');
+for(const file of ['tiles.mp3', 'mandarin-v2.mp3']){
+const asset=await fetch(url+'/'+file);
+assert.equal(asset.status,200);
 assert.equal(asset.headers.get('content-type'),'audio/mpeg');
 assert.deepEqual(new Uint8Array(await asset.arrayBuffer()).slice(0,3),new TextEncoder().encode('ID3'));
+}
 assert.deepEqual(await (await fetch(url+'/api/lan')).json(),{addresses:[]});
 const waitingUrl=url+'/api/state?code='+code+'&since='+host.state.seq+'&wait=1';
 assert.equal((await fetch(waitingUrl)).status,403);

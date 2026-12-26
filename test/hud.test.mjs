@@ -77,40 +77,8 @@ test('北出五条时四端只标东家应牌，东过后提示随顺位转到�
   assert.equal(ui.turnLabel(result, 0), '');
 });
 
-test('静音保留三档音量，旧音色偏好不影响设备的默认普通话，普通话缺失不切换外语', () => {
-  const prefs = new Map([['yu.mandarin','old']]);
-  const calls = [], messages = [];
-  const voices = [
-    { name:'旧声线', voiceURI:'old', lang:'zh-CN' },
-    { name:'默认声线', voiceURI:'default', default:true, lang:'zh-CN' },
-    { name:'Japanese', voiceURI:'ja', lang:'ja-JP' },
-  ];
-  const audio = {
-    tileNames: NAMES, document: { hidden:false, addEventListener() {} },
-    localStorage: { getItem:(k)=>prefs.get(k), setItem:(k,v)=>prefs.set(k,v) },
-    speechSynthesis: { getVoices:()=>voices, speak:(m)=>calls.push(m), cancel() {} },
-    SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
-    toast:(msg)=>messages.push(msg),
-  };
-  audio.window = audio;
-  runInNewContext(source('sound.js'),audio);
-  const sound=audio.yuSound;
-  sound.speak('九筒');
-  assert.equal(calls[0].voice.voiceURI,'default');
-  calls[0].onend();
-  for(const [key,volume] of [['music',10],['fx',39],['voice',68]]) sound.level(key,volume);
-  assert.equal(sound.toggle(), false);
-  sound.speak('五条');
-  assert.equal(calls.length,1);
-  assert.deepEqual(['music','fx','voice'].map((k)=>sound.level(k)),[10,39,68]);
-  voices.splice(0,2);
-  audio.document.hidden=true;
-  sound.toggle();
-  audio.document.hidden=false;
-  sound.speak('三万');
-  assert.equal(calls.length,1);
-  assert.match(messages[0],/普通话/);
-  assert.doesNotMatch(source('sound.js'),/yu\.mandarin|切换音色/);
+test('设备不需要安装语音包，也不会调用系统合成或旧音色偏好', () => {
+  assert.doesNotMatch(source('sound.js'), /speechSynthesis|SpeechSynthesisUtterance|voiceschanged|yu\.mandarin|切换音色/);
 });
 
 test('设置只保留三轨和静音；常态连接字样与固定位置等待提示不再渲染', () => {

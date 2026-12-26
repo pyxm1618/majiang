@@ -13,6 +13,7 @@ for(let n=0;n<6 && frame.phase==='roll';n++){
 assert.equal(frame.phase,'play');
 assert.equal(frame.game.wallCount,83);
 for(const x of [host,...others]){const got=await api('state?code='+code,null,x.token);assert.equal(got.status,200);assert.equal(got.state.game.players.filter(p=>p.tiles).length,1);assert(got.state.game.players[x.state.seat].tiles.length>=13)}for(const asset of ['/','/client.js','/lobby.webp','/table.webp','/hero-v2.webp','/arena-v2.webp','/portrait-0.webp','/portrait-1.webp','/portrait-2.webp','/portrait-3.webp'])assert.equal((await worker.fetch(new Request('https://localhost.test'+asset),env)).status,200);for(const [name,mime] of [['sunset.webp','image/webp'],['players.webp','image/webp'],['entry.webp','image/webp'],['crane.webp','image/webp'],['avatar.webp','image/webp'],['brush.woff','font/woff'],['tiles.mp3','audio/mpeg'],['chimes.mp3','audio/mpeg'],['moon.mp3','audio/mpeg'],['festival.mp3','audio/mpeg'],['dice.mp3','audio/mpeg'],
+ ['mandarin-v2.mp3','audio/mpeg'],
  ['draw-hand.webp','image/webp'],['draw-scholar.webp','image/webp'],['wall-night.webp','image/webp'],
  ['wall.js','text/javascript;charset=utf-8'],['ceremony.js','text/javascript;charset=utf-8'],['casting.js','text/javascript;charset=utf-8'],['score-sheet.js','text/javascript;charset=utf-8']]){
  const res=await worker.fetch(new Request('https://localhost.test/'+name),env);
