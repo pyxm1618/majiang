@@ -1,0 +1,133 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import * as rules from '../rules.mjs';
+import { room, join, view, act } from '../engine.mjs';
+import { dealRound } from './deal-round.mjs';
+
+function resultTable() {
+  const r = room('166555', '南席');
+  for (const name of ['西席', '北席', '东席']) join(r, name);
+  r.seats.forEach((s) => (s.ready = true));
+  dealRound(r, 0, (n) => 3 % n);
+  const g = r.game;
+  Object.assign(g.players[0], {
+    hand: [19, 19, 22, 22, 26, 26, 26],
+    meld: [24, 20].map((t) => ({ kind: 'peng', t })),
+    ting: true, ws: [19, 22],
+  });
+  Object.assign(g.players[3], {
+    hand: [10, 10, 21, 23],
+    meld: [17, 18, 27].map((t) => ({ kind: 'peng', t })),
+    ting: true, ws: [22],
+  });
+  g.players[1].hand = [];
+  g.players[2].hand = [22];
+  g.turn = 2;
+  g.drawn = 22;
+  g.turnActions = { discards: [22], ting: {}, hu: false, an: [], bu: [] };
+  act(r, 2, { type: 'discard', tile: 22, turn: r.turnSeq });
+  act(r, 3, { type: 'hu', turn: r.turnSeq });
+  return r;
+}
+
+test('按实际和牌拆组，副露、坎五条、二筒将和唯一的胡牌标记均可核对', () => {
+  const r = resultTable();
+  const { groups } = view(r, 0).game.ruling;
+  assert.deepEqual(groups.map((g) => g.kind), ['peng', 'peng', 'peng', 'sequence', 'pair']);
+  assert.deepEqual(groups.map((g) => g.tiles), [[17,17,17],[18,18,18],[27,27,27],[21,22,23],[10,10]]);
+  assert.deepEqual(groups.filter((g) => g.hit !== undefined).map((g) => g.hit), [1]);
+  assert.equal(view(r, 0).game.result.after[0], 100);
+});
+
+test('一副牌有多种拆法时，展示与最终计分的七对、龙或碰相同，杠保留四张', () => {
+  const pairs = [0,0,1,1,2,2,3,3,4,4,5,5,6];
+  const seven = rules.winningGroups(pairs, 6, [], 'purePairs');
+  assert.equal(seven.length, 7);
+  assert(seven.every((g) => g.kind === 'pair' && g.tiles[0] === g.tiles[1]));
+  const pungs = [0,0,0,1,1,1,2,2,2,3,3,3,4];
+  const allPungs = rules.winningGroups(pungs, 4, [], 'pureClosedPung');
+  assert.equal(allPungs.filter((g) => g.kind === 'triplet').length, 4);
+  const dragon = rules.winningGroups([0,1,2,3,4,5,6,7,8,12], 12, [{kind:'an',t:13}], 'dragonTwo');
+  assert.deepEqual(dragon.filter((g) => g.kind === 'sequence').map((g) => g.tiles), [[0,1,2],[3,4,5],[6,7,8]]);
+  assert.equal(dragon[0].tiles.length, 4);
+  assert.equal(dragon.at(-1).hit, 1);
+});
+
+const read = (name) => readFileSync(new URL('../public/' + name, import.meta.url), 'utf8');
+function resultUI() {
+  const scope = { tileNames: rules.NAMES };
+  scope.window = scope;
+  for (const script of ['tiles.js', 'actions-v4.js', 'results.js']) runInNewContext(read(script), scope);
+  return scope.JCResult;
+}
+
+test('主画面突出牌型和完整手牌，四席能看准备和取消，局内加减分只进明细', () => {
+  const ui = resultUI();
+  const r = resultTable();
+  const s = view(r, 0);
+  const html = ui.summary(s);
+  assert.match(html, /<h1[^>]*>好胡<\/h1>/);
+  assert.match(html, /五条/);
+  assert.match(html, /坎张/);
+  assert.match(html, /清一色碰胡/);
+  assert.doesNotMatch(html, /我的积分|余额|[+-]13|winnerart/);
+  assert.equal((html.match(/data-face=/g) || []).length, 14);
+  assert.equal((html.match(/data-hit=/g) || []).length, 1);
+  assert.match(ui.details(s), /本局变动/);
+  assert.match(ui.details(s), /当前积分/);
+  assert.match(ui.details(s), /100/);
+  assert.match(ui.details(s), /113/);
+  assert.match(ui.details(s), /87/);
+  assert.match(ui.details(s), /包庄/);
+  assert.match(ui.controls(s), /准备下一局/);
+  assert.equal((ui.controls(s).match(/待准备/g) || []).length, 4);
+  r.seats[0].ready = true;
+  assert.match(ui.controls(view(r, 0)), /取消准备/);
+  assert.match(ui.controls(view(r, 3)), /已准备/);
+  assert.doesNotMatch(read('client.js'), /切换全屏|requestFullscreen|exitFullscreen|我的积分/);
+});
+
+test('清零时需明确原桌重开，席位已离开就不能再准备；荒庄保留本人的手牌', () => {
+  const ui = resultUI();
+  const s = view(resultTable(), 0);
+  s.matchFinal = true;
+  s.game.result.zeroSeats = [2];
+  s.game.result.after = [100, 100, 0, 200];
+  s.game.ruling.nextDealer = null;
+  assert.match(ui.controls(s), /准备新一场/);
+  s.seats[1] = null;
+  assert.match(ui.controls(s), /已离开/);
+  assert.doesNotMatch(ui.controls(s), /data-k="rematch"/);
+  const game = view(resultTable(), 0);
+  Object.assign(game.game.result, { winner: null, source: null, tile: null, row: null, label: null });
+  const draw = ui.summary(game);
+  assert.match(draw, /荒庄/);
+  assert.match(draw, /你的手牌/);
+  assert.equal((draw.match(/data-face=/g) || []).length, 13);
+  assert.doesNotMatch(draw, /data-hit=/);
+});
+
+test('圈内只在牌桌上短暂亮牌，末庄下庄才看圈结算。圈明细与本盘的分开显示', () => {
+  const ui = resultUI();
+  const s = view(resultTable(), 0);
+  assert.equal(s.game.circleEnd, false);
+  const inline = ui.intermission(s);
+  assert.match(inline, /好胡/);
+  assert.match(inline, /坎张/);
+  assert.match(inline, /五条/);
+  assert.match(inline, /被截胡/);
+  assert.match(inline, /连庄/);
+  assert.doesNotMatch(inline, /准备下一局|准备下一圈|取消准备|我的积分|余额/);
+  assert.equal((inline.match(/data-face=/g) || []).length, 14);
+  s.game.circleEnd = true;
+  s.game.continueAt = null;
+  s.game.circle.before = [91, 110, 99, 100];
+  assert.match(ui.controls(s), /准备下一圈/);
+  assert.match(ui.summary(s), /末盘/);
+  assert.match(ui.details(s), /本圈变动/);
+  assert.match(ui.details(s), /本局变动/);
+  assert.match(ui.details(s), /\+9/);
+  assert.match(ui.details(s), /\-10/);
+});
