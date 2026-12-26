@@ -58,7 +58,9 @@ test('过七万仍可等四万，普通龙、凑龙、清龙都只保留龙口�
     assert.deepEqual(view(copy, 0).game.dragonWaits, []);
     play(copy, 'hu');
     assert.equal(copy.game.result.row, row);
-    assert.deepEqual(copy.game.result.delta, [points, 0, 0, -points]);
+    assert.deepEqual(copy.game.result.nominal, [points, 0, 0, -points]);
+    const paid = Math.min(points, 50);
+    assert.deepEqual(copy.game.result.delta, [paid, 0, 0, -paid]);
   }
 });
 

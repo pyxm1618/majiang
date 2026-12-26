@@ -16,7 +16,7 @@ function finished({ final = false, practice = false } = {}) {
   const g = r.game;
   // Readiness is requested when the fourth dealer loses, or a balance reaches zero.
   g.circle.position = 4;
-  if (final) [1, 199, 100, 100].forEach((score, i) => (r.seats[i].score = score));
+  if (final) [1, 99, 50, 50].forEach((score, i) => (r.seats[i].score = score));
   g.turn = 2;
   Object.assign(g.players[2], {
     hand: [0, 1, 2, 31, 31], ws: [2], ting: true,
@@ -88,7 +88,7 @@ test('有人清零须四人同意再开一场。退出一席后禁止重开，�
   assert.equal(next.matchId, before.matchId + 1);
   assert.equal(next.round, 1);
   assert.equal(next.phase, 'roll');
-  assert.deepEqual(next.seats.map((p) => p.score), [100, 100, 100, 100]);
+  assert.deepEqual(next.seats.map((p) => p.score), [50, 50, 50, 50]);
   const other = finished({ final: true });
   const receipt = other.snapshot().game.result;
   await other.send(1, true, 'leave');

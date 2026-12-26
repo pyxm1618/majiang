@@ -66,7 +66,7 @@ test('北打五条，东家坎五条先胡，南家清一色碰胡不出现无�
       assert.equal(ruling.nextDealer, east);
     }
     assert.throws(() => act(r, south, { type: 'hu', turn: first }));
-    assert.equal(r.seats[east].score, 113);
+    assert.equal(r.seats[east].score, 63);
   }
 });
 
@@ -83,7 +83,11 @@ test('东家过后才轮到南家，断线重连、迟到操作均不改变清�
   const { result } = saved.game;
   assert.equal(result.row, 'purePung');
   assert.equal(result.column, '大包');
-  assert.deepEqual(result.after, [153, 100, 47, 100]);
+  assert.deepEqual(result.nominal, [53, 0, -53, 0]);
+  assert.deepEqual(result.after, [100, 50, 0, 50]);
+  assert.deepEqual(result.zeroSeats, [2]);
+  assert.equal(saved.game.matchFinal, true);
+  assert.equal(saved.game.continueAt, null);
   assert.deepEqual(view(saved, south).game.ruling.intercepted, []);
   assert.equal(saved.game.nextDealer, south);
 });

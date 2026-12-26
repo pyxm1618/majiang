@@ -127,7 +127,7 @@ test('盘间未到时间不能抢开或准备；重连不重置倒计时，过�
 
 test('清零提前结束，即使第一庄也不能自动续盘；圈末可离开且不能替换原桌成员', async () => {
   const r = table(0);
-  [1,199,100,100].forEach((n,i) => r.seats[i].score = n);
+  [1,99,50,50].forEach((n,i) => r.seats[i].score = n);
   finish(r,'other',Date.now()-60000);
   assert(r.game.matchFinal);
   assert.equal(r.game.continueAt,null);

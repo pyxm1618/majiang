@@ -1,10 +1,11 @@
 // Points have no exchange value. One payer's shortfall is never charged to a different seat.
-export const OPENING_CHIPS = 100;
+export const OPENING_CHIPS = 50;
 const fourAmounts = (a) => Array.isArray(a) && a.length === 4 && [...a].every(Number.isSafeInteger);
 const totalPoints = (a) => a.reduce((x, y) => x + y, 0);
 
-export function settleLedger(before, nominal, winner) {
-  if (!fourAmounts(before) || before.some((x) => x < 1) || totalPoints(before) !== 4 * OPENING_CHIPS)
+export function settleLedger(before, nominal, winner, openingChips = OPENING_CHIPS) {
+  if (![OPENING_CHIPS, 100].includes(openingChips)) throw Error('起始积分异常');
+  if (!fourAmounts(before) || before.some((x) => x < 1) || totalPoints(before) !== 4 * openingChips)
     throw Error('积分账目异常');
   if (
     !fourAmounts(nominal) || totalPoints(nominal) !== 0 ||

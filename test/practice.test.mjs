@@ -97,7 +97,7 @@ test('试打遇到本人的出牌、碰杠胡窗口必须等本人，整盘可�
     assert(manual > 0);
     assert.equal(
       r.game.result.after.reduce((a, b) => a + b, 0),
-      400,
+      200,
     );
     assert(r.seats.slice(1).every((s) => s.ready));
     const type = r.game.matchFinal ? 'restart' : 'start';

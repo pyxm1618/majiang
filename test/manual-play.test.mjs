@@ -20,7 +20,7 @@ test('过期的真人应牌窗口等所有本人，不能自动胡/过/碰，迟
  for(let i=0;i<4;i++)view(r,i);
  assert.deepEqual(r,before);
  move(r,3,'peng');move(r,2,'hu');assert.equal(r.phase,'play');
- move(r,1,'hu');assert.equal(r.game.result.winner,1);assert.equal(r.game.result.after.reduce((a,b)=>a+b,0),400);
+ move(r,1,'hu');assert.equal(r.game.result.winner,1);assert.equal(r.game.result.after.reduce((a,b)=>a+b,0),200);
 });
 test('旧V5保存的进行中auto字段全部移除、过期短计时恢复为提示，不动身份、牌和积分',()=>{
  const r=table();claim(r);delete r.manualPlayVersion;
@@ -47,7 +47,7 @@ test('旧客户端trust API失败；无操作超时轮询无状态变化，四�
  for(let i=0;i<4;i++){const [status,v]=await call(i);assert.equal(status,200);assert.equal(v.state.game.players.filter(p=>p.tiles).length,1);assert(v.state.seats.every(p=>!Object.hasOwn(p,'auto')))}
  assert.deepEqual(saved,s);
  const [status,v]=await call(turn,{type:'discard',turn:saved.turnSeq,tile:saved.game.drawn});assert.equal(status,200);assert(v.state.turnSeq>s.turnSeq||v.state.phase==='result');
- assert.equal(saved.seats.reduce((a,b)=>a+b.score,0),400);
+ assert.equal(saved.seats.reduce((a,b)=>a+b.score,0),200);
 });
 const request=(op,body,token)=>new Request('https://game.invalid/api/'+op,{
  method:body?'POST':'GET', headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},
@@ -81,7 +81,7 @@ test('旧版练习和补位命令均明确拒绝，不能把旧电脑房冒充�
  }
  const command={type:'bots',code:r.code,matchId:1,round:0};
  assert.equal((await handleApi(request('act',command,r.seats[0].token),store)).status,409);
- r.seats[1]={bot:true,token:'',ready:true,score:100};
+ r.seats[1]={bot:true,token:'',ready:true,score:50};
  for(const req of [request('state?code='+r.code,null,r.seats[0].token),request('join',{code:r.code}),request('act',command,r.seats[0].token)]){
   assert.equal((await handleApi(req,store)).status,410);
  }
