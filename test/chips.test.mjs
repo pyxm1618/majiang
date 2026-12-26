@@ -45,9 +45,9 @@ test('不再设1、4、8局上限，普通和/荒庄后不重置；新旧准备�
  for(let i=0;i<10;i++){if(r.phase==='result'){old={round:r.round,matchId:r.matchId};r.seats.forEach((s,j)=>go(r,j,'ready'));go(r,0,'start');completeThrows(r);assert.throws(()=>go(r,0,'start',old))}fixture(r,balances);if(i%5===0)go(r,0,'hu');else {const g=r.game;g.wall.length=0;g.players.forEach(p=>{p.ting=false;p.hand=[26]});g.drawn=26;g.turnActions={discards:[26],hu:false,an:[],bu:[],ting:{}};go(r,0,'discard',{tile:26})}
  balances=r.seats.map(s=>s.score);assert.equal(sum(balances),200);assert(balances.every(x=>x>0));assert.equal(r.phase,'result');assert(!r.game.matchFinal);assert.equal(r.round,i+1)}
 });
-test('未听点炮包付或抢杠包付，余额不足的差额绝不转给旁家；按确认的表格列支付，不再另叠杠分',()=>{
- const v=classicPayment('purePung',{winner:0,dealer:0,from:1,fromTing:true,rob:true,melds:[{kind:'an'}]});assert.deepEqual(v.delta,[70,-70,0,0]);assert.deepEqual(settleLedger([65,5,80,50],v.delta,0).after,[70,0,80,50]);
- assert.deepEqual(classicPayment('plain',{winner:1,dealer:0,from:null,melds:[{kind:'an'}]}).delta,[-6,14,-4,-4]);
+test('抢杠包付承担胡家三份杠分，余额不足不转给旁家，自摸不翻杠分',()=>{
+ const v=classicPayment('purePung',{winner:0,dealer:0,from:1,fromTing:true,rob:true,melds:[{kind:'an',t:3}]});assert.deepEqual(v.delta,[76,-76,0,0]);assert.deepEqual(settleLedger([65,5,80,50],v.delta,0).after,[70,0,80,50]);
+ assert.deepEqual(classicPayment('plain',{winner:1,dealer:0,from:null,melds:[{kind:'an',t:3}]}).delta,[-8,20,-6,-6]);
 });
 test('最小筹码/随机多场守恒，拒绝无效总额、赢家或理论增发',()=>{
  assert.equal(OPENING_CHIPS,50);for(const d of [[1,-1,1,0],[1,-2,0,1],[2,1,-2,-1]])assert.throws(()=>settleLedger([50,50,50,50],d,0));assert.throws(()=>settleLedger([51,50,50,50],[3,-1,-1,-1],0));assert.throws(()=>settleLedger([50,50,50,50],[3,-1,-1,-1],4));

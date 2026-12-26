@@ -8,12 +8,12 @@ test('缺门按数字花色并包含副露；字牌不占门',()=>{assert(missin
 for(const [title,h,t,kind] of [['12 单等3',[0,1,31,31],2,'边张'],['89 单等7',[7,8,31,31],6,'边张'],['46 单等5',[3,5,31,31],4,'坎张'],['单钓将',[3,4,5,31],31,'单钓']])test(title,()=>{assert.deepEqual(waits(h,M),[t]);assert.equal(win(h,t,M).shape,kind);assert.deepEqual(waits(h,M,true),[t])});
 test('两面听不计边坎吊，旧客户端参数不能拒绝两面胡',()=>{let h=[1,2,31,31];assert.deepEqual(waits(h,M),[0,3]);assert.equal(win(h,0,M).shape,'');assert.deepEqual(win(h,0,M,true),win(h,0,M))});
 test('七对/字一色/龙套龙识别；第五张拒绝',()=>{const h=[0,0,2,2,4,4,9,9,11,11,29,29,27];assert(win(h,27).rows.includes('pairs'));assert(win([27,27,27,28,28,28,29,29,29,30,30,30,31],31).rows.includes('honorClosedWait'));assert(win([0,1,2,3,4,5,6,7,8,0,0,0,1],1).rows.includes('pureDragonOne'));assert.equal(win([27,27,27,27],27,M),null)});
-test('留墩、点表自摸、未听包付、已听分摊，杠后不另加表外分',()=>{
+test('留墩、点表自摸、未听包付、已听分摊，胡家暗杠每家另付两点',()=>{
  assert.deepEqual([0,1,2,3,4].map(reserve),[14,15,16,19,20]);
- const x={value:{rows:['plain']},winner:1,dealer:0,from:null,melds:[{kind:'an'}],afterKong:true,fromTing:false};
- assert.deepEqual(settle(x).delta,[-6,14,-4,-4]);
- assert.deepEqual(settle({...x,from:0}).delta,[-8,8,0,0]);
- assert.deepEqual(settle({...x,from:0,fromTing:true}).delta,[-3,7,-2,-2]);
+ const x={value:{rows:['plain']},winner:1,dealer:0,from:null,melds:[{kind:'an',t:31}],afterKong:true,fromTing:false};
+ assert.deepEqual(settle(x).delta,[-8,20,-6,-6]);
+ assert.deepEqual(settle({...x,from:0}).delta,[-14,14,0,0]);
+ assert.deepEqual(settle({...x,from:0,fromTing:true}).delta,[-5,13,-4,-4]);
 });
 const rand=seed=>n=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed%n};
 const setup=(seed=1,strict=false)=>{const r=room('126789','首位',{rounds:4,strict});for(let i=1;i<4;i++)join(r,'座'+i);for(let s of r.seats)s.ready=true;dealRound(r,1000,rand(seed));return r};

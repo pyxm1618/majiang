@@ -80,3 +80,18 @@ test('普通房只填昵称，前端旧选项不生效，人物变更由服务�
   assert.equal(seen.state.seats[1].avatar, 3);
   assert.equal(seen.state.seats[0].avatar, 0);
 });
+
+test('访客 ID 只做标识，不能当座位口令，拒绝非法或同桌重复标识',async()=>{
+  const {request}=server();
+  const guestId='Q91F06439AA';
+  const {state,token}=await request('create',{name:'甲',guestId,avatar:3});
+  const code=state.code;
+  assert.equal(state.seats[0].guestId,guestId);
+  assert.equal((await request('state?code='+code,null,guestId)).status,403);
+  assert.equal((await request('state?code='+code,null,token)).state.seats[0].guestId,guestId);
+  assert.equal((await request('join',{code,guestId})).status,409);
+  assert.equal((await request('join',{code,guestId:'<script>'})).status,400);
+  const other=await request('join',{code,name:'甲',guestId:'Q1234567ABC'});
+  assert.equal(other.state.seats[1].guestId,'Q1234567ABC');
+  assert.equal((await request('practice',{guestId})).state.seats[0].guestId,guestId);
+});
