@@ -40,10 +40,10 @@
       [-1, 0],
     ],
   ];
-  function drawCloth(q, W, H, sm, cy, textures) {
+  function drawCloth(q, W, H, sm, cy, textures, night) {
     q.fillStyle = '#071b22';
     q.fillRect(0, 0, W, H);
-    const cloth = textures.crane;
+    const cloth = night ? textures.night : textures.crane;
     if (cloth?.naturalWidth) {
       q.drawImage(cloth, sm ? -W * 0.12 : W * 0.03, 0, sm ? W * 1.24 : W * 0.94, H);
     }
@@ -231,10 +231,26 @@
       c.font = 'bold ' + Math.max(8, unit * 0.508) + 'px Georgia,serif';
       c.fillText(String(seat.score), 0, 0);
       c.restore();
-      const wind = spot(-0.695, 0.68);
-      c.fillStyle = g.dealer === i ? '#ff8061' : active ? '#fff5c3' : '#d4e2e9';
-      c.font = 'normal ' + Math.max(9, unit * 0.65) + 'px Brush,serif';
-      c.fillText(seat.wind, ...wind);
+      const wind = spot(-0.7, 0.69);
+      const dealer = i === g.dealer;
+      const fontSize = Math.max(10, unit * 0.6);
+      const tagWidth = dealer ? 2.24 * fontSize : fontSize * 1.28;
+      c.save();
+      c.translate(...wind);
+      c.shadowColor = dealer ? '#ed5d2180' : '#0009';
+      c.shadowBlur = fontSize * 0.45;
+      c.fillStyle = dealer ? '#ae2119' : active ? '#355561' : '#10212e';
+      c.strokeStyle = dealer ? '#ffdf76' : active ? '#e2c98d' : '#668286';
+      c.lineWidth = Math.max(0.85, unit * 0.036);
+      c.beginPath();
+      c.roundRect(-tagWidth / 2, -fontSize * 0.618, tagWidth, fontSize * 1.25, fontSize * 0.2);
+      c.fill();
+      c.stroke();
+      c.shadowBlur = 0;
+      c.fillStyle = dealer ? '#fff0a0' : active ? '#ffe1a0' : '#e7f2f8';
+      c.font = 'bold ' + fontSize + 'px "PingFang SC",sans-serif';
+      c.fillText(seat.wind + (dealer ? '庄' : ''), 0, 0.02 * fontSize);
+      c.restore();
       const path = [spot(-0.53, 0.95), spot(-0.44, 0.89), spot(0.44, 0.89), spot(0.53, 0.95)];
       c.save();
       if (active) {
@@ -259,12 +275,15 @@
       '#71e7d777',
       1,
     );
-    c.font = 'bold ' + Math.max(12, unit * 0.74) + 'px Georgia,serif';
-    c.fillText(String(g.left), x + unit * 0.32, y + unit * 0.41);
-    c.font = 'bold ' + Math.max(8, unit * 0.46) + 'px sans-serif';
-    c.fillText('余', x - unit * 0.54, y + unit * 0.4);
+    if (s.phase === 'roll') {
+      c.font = 'bold ' + Math.max(9, unit * 0.53) + 'px sans-serif';
+      c.fillText(g.opening ? '再掷' : '首掷', x, y + unit * 0.4);
+    } else {
+      c.font = 'bold ' + Math.max(11, unit * 0.63) + 'px sans-serif';
+      c.fillText('余 ' + g.left, x, y + unit * 0.41);
+    }
     c.restore();
     return base;
   }
-  window.JCSurface = {poly, line, orient, drawCloth, instrument};
+  window.JCSurface = { poly, line, orient, drawCloth, instrument };
 })();

@@ -1,10 +1,11 @@
+import {dealRound} from './deal-round.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {room,join,start,act,view,migrateRoom,updateRoom} from '../engine.mjs';
 import {handleApi} from '../app-api.mjs';
 
 const seeded=()=>{let seed=123;return n=>(seed=(Math.imul(seed,1664525)+1013904223)>>>0)%n};
-function table(){const r=room('731521','甲',{},0);for(let j=1;j<4;j++)join(r,'家'+j);r.seats.forEach(s=>s.ready=true);start(r,1000,seeded());return r}
+function table(){const r=room('731521','甲',{},0);for(let j=1;j<4;j++)join(r,'家'+j);r.seats.forEach(s=>s.ready=true);dealRound(r,1000,seeded());return r}
 const move=(r,i,type,now=10000000)=>updateRoom(r,i,{type,matchId:r.matchId,round:r.round,turn:r.turnSeq},now);
 function claim(r){
  const g=r.game;

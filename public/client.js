@@ -13,7 +13,8 @@ const E = (s) =>
 const nameKey = 'jinchun.nickname',
   storeKey = 'jinchun.seat.v1',
   roomCode = new URL(location.href).searchParams.get('room');
-const ruleName = { courtyard: '自摸不翻', classic: '榆次麻将' };
+
+let serverOffset = 0;
 let state,
   selected = null,
   selectedIndex = -1,
@@ -56,6 +57,8 @@ sheet.onclick = (e) => {
   if (e.target === sheet) closeSheet();
 };
 const symbols = {
+  settings:
+    'M3 6h4m5 0h9M3 12h10m5 0h3M3 18h3m5 0h10 M12 6a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0 M18 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0 M11 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0',
   rules:
     'M12 7C8 4 5 4 2 5v14c3-1 6-1 10 2 4-3 7-3 10-2V5c-3-1-6-1-10 2v14M6 9l2 .6M16 9.6l2-.6M6 13l2 .6M16 13.6l2-.6',
   audio: 'M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8M19 5q7 7 0 14',
@@ -72,9 +75,10 @@ function tool(k, label, sign = k) {
   return `<button class="tool" data-k="${k}" title="${label}" aria-label="${label}">${icon(sign)}</button>`;
 }
 function toolsBar() {
-  return `<nav>${tool('rules', '房规与计分') + tool('audio', '声音设置', yuSound.on() ? 'audio' : 'mute') + (document.fullscreenEnabled ? tool('expand', '切换全屏') : '')}</nav>`;
+  return `<nav>${tool('rules', '点数表') + tool('settings', '牌桌设置') + tool('audio', '声音设置', yuSound.on() ? 'audio' : 'mute') + (document.fullscreenEnabled ? tool('expand', '切换全屏') : '')}</nav>`;
 }
 function portrait(i, cl = '') {
+  i = state?.game?.result?.avatars?.[i] ?? state?.seats[i]?.avatar ?? i;
   return `<span class="portrait p${i} ${cl}" aria-hidden="true"></span>`;
 }
 const face = (t, cl = '') => `<span title="${E(tileNames[t] || '扣牌')}" class="tile ${cl}">${tileFace(t)}</span>`;
@@ -101,19 +105,19 @@ function lobby() {
   <button class="solo" data-k="solo">${icon('tiles')}单人试打</button>
  </section>
  <footer><small>仅供娱乐 · 积分不可兑换</small>
- <div><button data-k="catalog">${icon('tiles')}牌面图鉴</button><button data-k="rules">${icon('rules')}房规与计分</button></div></footer>`;
+ <div><button data-k="catalog">${icon('tiles')}牌面图鉴</button><button data-k="rules">${icon('rules')}点数表</button></div></footer>`;
 }
 function solo() {
   modal(`<h2>单人试打</h2><form id="entry">
  <label class="field">你的昵称<input id="nick" maxlength="12" autocomplete="nickname" value="${E(localStorage.getItem(nameKey))}" placeholder="输入昵称"></label>
- <p>你坐一席，另外三席由电脑陪练。按默认榆次规则随机发牌，可随时离开。好友房仍只限四位真人。</p>
+ <p>你坐一席，另外三席由电脑陪练。按榆次规则随机发牌，可随时离开。好友房仍只限四位真人。</p>
  <button class="gold" type="submit">开始试打</button></form>`);
   $('#entry').onsubmit = async (e) => {
     e.preventDefault();
     if (busy) return;
     const name = $('#nick').value.trim() || '牌友';
     localStorage.setItem(nameKey, name);
-    await transact('practice', { name }, true);
+    await transact('practice', { name, avatar: chosenAvatar() }, true);
   };
 }
 function form(mode) {
@@ -121,29 +125,17 @@ function form(mode) {
   modal(`<h2>${create ? '创建房间' : '加入房间'}</h2>
  <form id="entry">
  <label class="field">你的昵称<input id="nick" maxlength="12" autocomplete="nickname" value="${E(localStorage.getItem(nameKey))}" placeholder="输入昵称"></label>
- ${
-   create
-     ? `<label class="field">计分方式<select id="preset"><option value="classic">榆次麻将 · 默认</option><option value="courtyard">其他房规 · 自摸不翻</option></select></label>
- <p id="variant"></p>
- <label class="check"><input type="checkbox" id="strict">只许边、坎、单吊胡</label>
- <p>四位真人入座，每人 100 点。有人清零时，本场结束。</p>`
-     : `<label class="field">六位房号<input id="code" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="输入好友分享的房号" value="${/^\d{6}$/.test(roomCode) ? roomCode : ''}"></label>`
- }
+ ${create ? '' : `<label class="field">六位房号<input id="code" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="输入好友分享的房号" value="${/^\d{6}$/.test(roomCode) ? roomCode : ''}"></label>`}
+ <label class="field">房间密码${create ? '（选填）' : ''}<input id="passcode" type="password" minlength="4" maxlength="32" autocomplete="off" placeholder="${create ? '不设密码可直接留空' : '未设密码请留空'}"></label>
+ <p class="privacy">${create ? '可设 4 至 32 位临时密码，单独告诉牌友。' : '请输入房主设置的临时密码。'}请勿使用个人账号密码。</p>
  <button class="gold" type="submit">${create ? '创建房间' : '入座'}</button></form>`);
-  if (create) {
-    const preset = $('#preset');
-    preset.onchange = () =>
-      ($('#variant').textContent =
-        preset.value === 'classic'
-          ? '缺门报听，听后不碰不杠。自摸翻倍，庄闲按点数表计分。'
-          : '听后可暗杠，听口不能变。自摸不翻，庄胡加两点，杠开翻倍。');
-    preset.onchange();
-  }
   $('#entry').onsubmit = async (e) => {
     e.preventDefault();
     if (busy) return;
-    const name = $('#nick').value.trim() || '牌友';
+    const name = $('#nick').value.trim() || '牌友',
+      password = $('#passcode').value;
     localStorage.setItem(nameKey, name);
+    const avatar = chosenAvatar();
     if (!create) {
       const code = $('#code').value,
         old = storedSeat(code);
@@ -153,8 +145,8 @@ function form(mode) {
         await poll();
         return;
       }
-      await transact('join', { name, code }, true);
-    } else await transact('create', { name, cfg: { preset: $('#preset').value, strict: $('#strict').checked } }, true);
+      await transact('join', { name, code, avatar, password }, true);
+    } else await transact('create', { name, avatar, password }, true);
   };
 }
 function catalog() {
@@ -162,51 +154,78 @@ function catalog() {
  <div class="specimen">${face(9)}<strong>一筒</strong></div>
  <div class="catalog">${tileNames.map((n, i) => `<button data-k="sample" data-t="${i}" aria-label="${n}">${face(i)}</button>`).join('')}</div>`);
 }
-function ruleSheet() {
-  const cfg = state?.cfg;
-  modal(`<h2>房规与计分</h2>
- <p>${cfg ? `本桌采用${ruleName[cfg.preset]}，${cfg.strict ? '只许边、坎、单吊胡' : '边、坎、单吊加分，也可以两面胡'}。` : '默认采用榆次麻将点数表。建房时可另选计分方式和单口限制。'}</p>
- <button class="glass" data-k="scoresheet">查36行点数表</button>
- <h3>先缺门，再报听</h3>
- <p>136 张，无花。万、筒、条至少缺一门，包括碰和杠的牌。风牌和中发白不算一门。逆时针出牌，可以碰、杠，不能吃。</p>
- <p>选中要扣下的牌，点「报听」上架。扣下的第一张没人可以应牌。先报听才能胡，听后只能打出刚摸到的牌。</p>
- <div class="examples">${[
-   ['边张', 0, 1, 2],
-   ['坎张', 12, 14, 13],
-   ['单吊', 31, null, 31],
- ]
-   .map(
-     ([label, x, y, t]) =>
-       `<div><b>${label}</b>${face(x)}${y === null ? '' : face(y)}<small>仅等</small>${face(t)}</div>`,
-   )
-   .join('')}</div>
- <p>边、坎、吊只算其中一项。可胡多种牌就不计单口。勾选单口限制后，其他听口不能报听。</p>
- <h3>应牌和轮庄</h3>
- <p>胡优先于杠、碰。多人胡时，出牌人逆时针下家优先。只可抢补杠。过胡后本盘不能再胡。过碰后，摸牌前不能再碰同一张。应牌 15 秒、出牌 60 秒仅作提醒，超时仍等本人。断线后用原浏览器重进原房，12 小时没操作房间会过期。</p>
- <p>首庄随机，庄赢连庄，闲赢轮庄。无杠或一杠留七墩，之后每杠多留一墩，尾部单张另留。荒庄不计分，无杠连庄，有杠轮庄。</p>
- <h3>榆次麻将</h3>
- <p>听后不碰不杠，自摸翻倍。已听点炮由三家分付，未听点炮或抢补杠由一人包付。赢家明杠每家另加 1 点、暗杠 2 点。闭门自摸计门清，按本桌点数表取分高的一项。凑色系列暂只查表，不自动按凑色加分。</p>
- <h3>其他房规</h3>
- <p>听后只许不改变听口的暗杠。平胡 2，门清、断幺、单口各加 1。碰碰 5、七对 7、清一色或一条龙 10、字一色或龙套龙 20，大小牌取高。庄胡加 2，自摸不翻，杠上开花翻倍。</p>
- <p>每人初始 100 点，最多付出自己的余额。有人清零时全场结束，原桌四席同意可重开。</p>`);
+async function scores(highlight = false) {
+  const { scoreSheet } = await import('/score-sheet.js');
+  modal(scoreSheet());
+  const result = highlight && state?.game.result;
+  const controls = document.createElement('div');
+  controls.className = 'sheet-tools';
+  controls.innerHTML = '<button data-k="help">开门与玩法</button><button data-k="back">合上</button>';
+  $('.score-paper').append(controls);
+  if (result?.row) {
+    const row = $('[data-score="' + result.row + '"]');
+    row.classList.add('picked');
+    const headers = [...document.querySelectorAll('.point-table thead th')].slice(2);
+    const column = headers.findIndex((el) => el.textContent === result.column);
+    const target = row.querySelectorAll('td')[column];
+    target?.classList.add('paying');
+    const pane = $('.score-scroll');
+    pane.scrollTop = row.offsetTop - pane.clientHeight / 2;
+    if (target) {
+      const labelWidth = row.querySelector('[scope=row]').offsetWidth;
+      pane.scrollLeft = target.offsetLeft - labelWidth - (pane.clientWidth - labelWidth - target.offsetWidth) / 2;
+    }
+  }
 }
-async function scores() {
-  const { SCOREBOOK } = await import('/scorebook.js');
-  modal(
-    `<h2>榆次点数表</h2><p>闲点、闲摸依次为两闲与庄家各付的点数。庄点、庄摸为每家应付。25 行自动计分，标「查表」的 9 行凑色暂不判定。2 行风吊与风碰重合时取高。</p><div class="chart-scroll"><table><thead><tr>${['牌型', '闲点', '庄点', '大包', '包庄', '闲摸', '庄摸'].map((x) => `<th>${x}</th>`).join('')}</tr></thead><tbody>${Object.entries(
-      SCOREBOOK,
-    )
-      .map(
-        ([id, [group, label, ...cells]]) =>
-          `<tr><th>${E(label)}${id.startsWith('mix') ? ' · 查表' : ''}</th>${cells.map((x) => `<td>${Array.isArray(x) ? x.join('/') : x}</td>`).join('')}</tr>`,
-      )
-      .join('')}</tbody></table></div><button class="glass" data-k="rules">返回房规</button>`,
-  );
+function rulesInfo() {
+  modal(`<h2>开门与玩法</h2>
+ <h3>定庄和开门</h3><p>第一局随机定庄。庄家为东，逆时针依次为南、西、北。庄胡连庄，闲胡轮庄。荒庄无杠连庄，有杠轮庄。</p>
+ <p>每家 17 墩，每墩两张。先由庄家点「掷骰子」，从庄家算一，逆时针数到谁，谁点第二次。掷出 5 或 9 时仍由庄家点第二次。首掷 5、9 回到东，2、6、10 对应南，3、7、11 对应西，4、8、12 对应北。</p>
+ <p>合计两掷点数，从第二掷那家右手边向左数过相应墩数。数完一面转下一面，庄从下一墩起牌。四人轮流各取两墩，共三轮。庄跳拿两张上层，闲家依次各取一张。</p>
+ <h3>上架、胡牌和留墩</h3>
+ <p>万、筒、条至少缺一门。能碰、杠，不能吃。选好要暗扣的牌，点报听。上架首张不应牌，之后不碰、不杠，摸什么打什么。先听才可胡，两面也能胡。</p>
+ <p>边、坎、吊按唯一听口计一项。过胡后本局不能再胡。过碰后再摸到牌前不能碰同一张。多人胡时逆时针近家优先，只可抢补杠。无杠或一杠留七墩，之后每杠多留一墩，尾部单张另留。</p>
+ <h3>按点数表结算</h3>
+ <p>缺一色的小项是门清、断幺、边坎吊。零项烂胡，一项好胡，两项或三项按表。凑一色为一种数字花色加字牌。风一色单钓将按风吊，对倒按风碰。多种成牌取应收高的一行。</p>
+ <p>已听点炮各家分付。未听点炮或抢补杠一人包付。杠上开花查自摸栏，不另加表外杠分。每人 100 点，支付以余额为限，有人清零本场结束。</p>
+ <p>真人超时只提醒，不代打。原浏览器打开原链接可回座，房间 12 小时无操作过期。</p>
+ <button class="glass" data-k="scoresheet">返回点数表</button>`);
 }
-
+function chosenAvatar() {
+  const id = localStorage.getItem('yu.avatar');
+  return id !== null && /^[0-3]$/.test(id) ? +id : undefined;
+}
+function settings() {
+  const avatar = state?.seats[state.seat]?.avatar ?? chosenAvatar() ?? 0;
+  const large = localStorage.getItem('yu.tiles') === 'large',
+    night = localStorage.getItem('yu.skin') === 'night';
+  modal(`<h2>牌桌设置</h2>
+ <div class="setting-row"><b>手牌大小</b><div class="toggle-pair" aria-label="手牌大小">
+ <button data-k="scale" data-value="standard" aria-pressed="${!large}">标准</button><button data-k="scale" data-value="large" aria-pressed="${large}">大号</button></div></div>
+ <div class="setting-block"><b>选择人物</b><div class="avatars">${['锦娘', '云舟', '映月', '松风'].map((name, i) => `<button data-k="character" data-value="${i}" aria-pressed="${i === avatar}"><span class="portrait p${i}"></span><small>${name}</small></button>`).join('')}</div></div>
+ <div class="setting-block"><b>桌面皮肤</b><div class="skins"><button data-k="skin" data-value="crane" aria-pressed="${!night}"><img alt="" src="/crane.webp"><small>云鹤青绒</small></button>
+ <button data-k="skin" data-value="night" aria-pressed="${night}"><img alt="" src="/wall-night.webp"><small>晋城月色</small></button></div></div>
+ <button class="glass settings-audio" data-k="audio">${icon('audio')}音乐与普通话</button>`);
+}
+async function preference(k, el) {
+  if (busy) return;
+  const value = el.dataset.value;
+  if (k === 'character') {
+    if (state && state.phase !== 'result') {
+      await transact('act', { code: state.code, type: 'avatar', avatar: +value });
+      if (state?.seats[state.seat]?.avatar !== +value) return;
+    }
+    localStorage.setItem('yu.avatar', value);
+  } else {
+    localStorage.setItem(k === 'skin' ? 'yu.skin' : 'yu.tiles', value);
+    window.JCTable.refresh();
+  }
+  for (const option of el.parentElement.children) option.setAttribute('aria-pressed', String(option === el));
+  yuSound.click('tap');
+}
 function audioSheet() {
   modal(`<h2>声音设置</h2>
- ${Object.entries({ music: '庭院配乐', fx: '牌桌音效', voice: '普通话报牌' })
+ ${Object.entries({ music: '欢聚配乐', fx: '牌桌音效', voice: '普通话报牌' })
    .map(
      ([k, label]) =>
        `<label class="audiofield">${label}<input type="range" id="${k}-slider" min="0" max="100" value="${yuSound.level(k)}"><output>${yuSound.level(k)}</output></label>`,
@@ -275,9 +294,9 @@ function waiting() {
        : `<button class="guest empty" data-k="share"><span>＋</span>邀请入座</button>`,
    )
    .join('')}</div>
- <aside><h3>${ruleName[s.cfg.preset]}</h3>
- <dl><dt>人数</dt><dd>${filled} / 4</dd><dt>初始积分</dt><dd>100 点</dd><dt>报听</dt><dd>缺一门</dd><dt>胡牌</dt><dd>${s.cfg.strict ? '限单口' : '不限单口'}</dd><dt>本场结束</dt><dd>有人清零</dd></dl>
- <button class="glass" data-k="rules">详细房规</button></aside>
+ <aside><h3>榆次麻将</h3>
+ <dl><dt>人数</dt><dd>${filled} / 4</dd><dt>初始积分</dt><dd>100 点</dd><dt>报听</dt><dd>缺一门</dd><dt>入座</dt><dd>${s.locked ? '凭密码' : '凭房号'}</dd><dt>本场结束</dt><dd>有人清零</dd></dl>
+ <button class="glass" data-k="rules">查看点数表</button></aside>
  </section>
  <div class="doors">${filled < 4 ? '<button class="glass" data-k="share">邀请好友</button>' : ''}
  ${host ? `<button class="gold" data-k="start" ${canStart ? '' : 'disabled'}>开始对局</button>` : `<button class="gold" data-k="ready">${s.seats[s.seat].ready ? '取消准备' : '准备'}</button>`}</div>`;
@@ -288,8 +307,8 @@ function badge(s, rel) {
     g = s.game,
     p = g.players[i],
     active = !g.claims ? g.turn === i : !rel && g.claims.options.length;
-  return `<div class="opbadge rel${rel}${active ? ' active' : ''}" aria-label="${E(v.name)}，${v.wind}家，手牌${p.n}张，积分${v.score}">
- ${portrait(i)}<i class="wind ${i === g.dealer ? 'banker' : ''}">${v.wind}</i>
+  return `<div class="opbadge rel${rel}${active ? ' active' : ''}${i === g.dealer ? ' dealer' : ''}" aria-label="${E(v.name)}，${v.wind}家，手牌${p.n}张，积分${v.score}">
+ ${portrait(i)}${i === g.dealer ? '<strong class="dealer-seal" aria-label="庄家">庄</strong>' : ''}<i class="wind ${i === g.dealer ? 'banker' : ''}">${v.wind}</i>
  <b>${E(v.name)}${v.bot ? '<i class="cpu">电脑</i>' : ''}</b><small>${v.score}</small>${p.ting ? '<em>听</em>' : ''}</div>`;
 }
 function play() {
@@ -338,7 +357,10 @@ function play() {
     hand = $('.hand-hit');
   if (can.dataset.seq !== String(s.seq)) {
     can.dataset.seq = s.seq;
-    can.setAttribute('aria-label', '四人牌桌，当前剩 ' + g.left + ' 张');
+    can.setAttribute(
+      'aria-label',
+      s.phase === 'roll' ? '等待' + s.seats[g.turn].wind + '家掷骰' : '四人牌桌，当前剩 ' + g.left + ' 张',
+    );
     $('.players').innerHTML = [0, 1, 2, 3].map((rel) => badge(s, rel)).join('');
     hand.innerHTML = all
       .map((t, j) => {
@@ -350,7 +372,7 @@ function play() {
   const choice = selected === null ? -1 : selectedIndex;
   for (const el of hand.children) el.setAttribute('aria-pressed', String(+el.dataset.index === choice));
   $('.decisions').innerHTML = waits + window.JCAction.markup(s, own, acts, claim, selected, prompt);
-  window.JCTable.mount(can, s, choice, all);
+  window.JCTable.mount(can, s, choice, all, Date.now() + serverOffset);
 }
 function result() {
   const s = state,
@@ -397,6 +419,7 @@ function result() {
      : ''
  }
  <div class="fan">${w.items.map(([k, v]) => `<span>${E(k)} <b>${E(v)}</b></span>`).join('')}</div>
+ ${w.row ? '<button class="explain-row" data-k="scoresheet" data-result>核对本局点数</button>' : ''}
  <p>${E(w.note)}${w.source != null ? ' · 来自 ' + E(w.players[w.source]) : ''}</p>
  ${done ? `<p>清零 · ${w.zeroSeats.map((i) => E(w.players[i])).join('、')}　合计 ${w.total} 点</p>` : ''}
  ${w.nominal?.some((v, i) => v !== w.delta[i]) ? `<p>余额封顶，赢家应收 ${w.nominal[winner]} 点，实收 ${w.delta[winner]} 点。</p>` : ''}
@@ -418,7 +441,7 @@ function result() {
 function render() {
   if (!state) return lobby();
   if (state.phase === 'lobby') waiting();
-  else if (state.phase === 'play') play();
+  else if (state.phase === 'play' || state.phase === 'roll') play();
   else if (state.phase === 'result') {
     window.JCTable.stop();
     result();
@@ -431,8 +454,11 @@ function clock() {
   app.classList.toggle('offline', network === '重连中');
   const connection = $('.signal');
   if (connection && connection.textContent !== network) connection.textContent = network;
-  if (!c || !state?.game) return;
-  const sec = Math.max(0, Math.ceil((state.game.due - Date.now()) / 1000));
+  if (!c || !state?.game || state.phase === 'roll') return;
+  const sec = Math.min(
+    state.game.claims ? 15 : 60,
+    Math.max(0, Math.ceil((state.game.due - Date.now() - serverOffset) / 1000)),
+  );
   c.textContent = sec || '等待';
   c.classList.toggle('urgent', sec > 0 && sec <= 10);
 }
@@ -474,6 +500,7 @@ async function api(op, b) {
 function accept(v, fresh = false) {
   if (!v?.state) return;
   if (state && v.state.code === state.code && v.state.seq <= state.seq) return;
+  if (Number.isFinite(v.serverTime)) serverOffset = v.serverTime - Date.now();
   const before = state;
   state = v.state;
   if (before?.turnSeq !== state.turnSeq) {
@@ -492,7 +519,7 @@ function accept(v, fresh = false) {
   }
   if (fresh) closeSheet();
   render();
-  if (fresh && state.practice) yuSound.event('deal', '开局');
+  if (fresh && state.practice) yuSound.speak('开局');
   else window.JCAction.observe(before, state);
 }
 async function transact(op, b, fresh = false) {
@@ -505,7 +532,7 @@ async function transact(op, b, fresh = false) {
     network = '已连接';
     queue(220);
   } catch (e) {
-    if(!e.status)network='重连中';
+    if (!e.status && cred) network = '重连中';
     toast(e.status ? e.message : '网络中断，正在核对桌面');
     queue(150);
   } finally {
@@ -542,7 +569,7 @@ async function poll() {
     }
   } finally {
     polling = false;
-    queue(document.hidden ? 4500 : network === '重连中' ? 1300 : state?.phase === 'play' ? 330 : 850);
+    queue(document.hidden ? 4500 : network === '重连中' ? 1300 : ['play', 'roll'].includes(state?.phase) ? 330 : 850);
   }
 }
 function reset() {
@@ -613,7 +640,7 @@ function submitMove(type, tile) {
 }
 document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-k]');
-  if (!el || el.disabled) return;
+  if (!el || el.disabled || el.closest('[inert]')) return;
   const k = el.dataset.k;
   yuSound.start();
   switch (k) {
@@ -632,16 +659,26 @@ document.addEventListener('click', async (e) => {
         toast('当前浏览器无法切换全屏');
       }
       return;
+    case 'character':
+    case 'scale':
+    case 'skin':
+      await preference(k, el);
+      return;
+    case 'settings':
+      settings();
+      return;
+    case 'help':
+      rulesInfo();
+      return;
+    case 'rules':
     case 'scoresheet':
       try {
-        await scores();
+        await scores(el.hasAttribute('data-result'));
       } catch {
         toast('牌表未加载，请重试');
       }
       return;
-    case 'rules':
-      ruleSheet();
-      return;
+
     case 'catalog':
       catalog();
       return;
@@ -702,6 +739,16 @@ document.addEventListener('click', async (e) => {
       }
       return;
     }
+    case 'roll':
+      if (busy || state?.phase !== 'roll' || state.game.turn !== state.seat || +el.dataset.turn !== state.turnSeq)
+        return;
+      el.disabled = true;
+      try {
+        await transact('act', { type: 'roll', code: state.code, turn: state.turnSeq });
+      } finally {
+        if (el.isConnected) el.disabled = false;
+      }
+      return;
     case 'action':
       await submitMove(el.dataset.act, el.dataset.t === undefined ? selected : +el.dataset.t);
       return;

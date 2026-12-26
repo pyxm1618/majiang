@@ -1,3 +1,4 @@
+import { OPENING_MS, DRAW_MS, wallGeometry, choreography, wallLayer, openingOverlay, movingDraw } from './ceremony.js';
 /* Jin-chun tabletop. All pieces share a single perspective projection and scene light.
    The underlying game state is read-only. Opponent tiles are represented by their counts only. */
 (() => {
@@ -13,6 +14,7 @@
     lastEntry = null,
     fly = null,
     arrival = null,
+    opening = null,
     obs,
     priorCanvas = null,
     priorKey = '';
@@ -41,22 +43,29 @@
       im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
       sprite[t + 1] = im;
     }
-    for (const key of ['crane', 'walnut']) {
+    for (const key of ['crane', 'walnut', 'night', 'hand', 'scholar']) {
       const im = new Image();
       im.onload = () => {
         rev++;
         BG.clear();
         schedule();
       };
-      im.src = key === 'crane' ? '/crane.webp' : '/walnut-v3.webp';
+      im.src = {
+        crane: '/crane.webp',
+        walnut: '/walnut-v3.webp',
+        night: '/wall-night.webp',
+        hand: '/draw-hand.webp',
+        scholar: '/draw-scholar.webp',
+      }[key];
       textures[key] = im;
     }
   }
   const rgb = (r, g, b) => 'rgb(' + [r, g, b].map((a) => Math.round(Math.max(0, Math.min(255, a)))).join(',') + ')';
   const as = (col, k) => rgb(col[0] * k, col[1] * k, col[2] * k);
   const ivo = [242, 239, 226],
-    lacquerRed = [178, 42, 30];
-  const {poly, line, orient, drawCloth, instrument} = window.JCSurface;
+    redBack = [178, 42, 30],
+    tealBack = [30, 121, 112];
+  const { poly, line, orient, drawCloth, instrument } = window.JCSurface;
   function affine(c, im, p0, p1, p3) {
     if (!im?.complete || !im.naturalWidth) return;
     c.save();
@@ -72,6 +81,8 @@
     c.restore();
   }
   function draw({ can, s, sel, values }) {
+    const large = localStorage.getItem('yu.tiles') === 'large',
+      night = localStorage.getItem('yu.skin') === 'night';
     const W = can.clientWidth,
       H = can.clientHeight;
     if (W < 40 || H < 80) return;
@@ -81,6 +92,8 @@
         H,
         dpr,
         rev,
+        night,
+        large,
         can.hasAttribute('data-check-layout'),
         s.code,
         s.round,
@@ -89,7 +102,7 @@
         values.join('.'),
         s.game.players.map((p) => p.river.length + '-' + p.meld.length).join(','),
       ].join('|');
-    if (can === priorCanvas && key === priorKey && !fly && !arrival) return;
+    if (can === priorCanvas && key === priorKey && !fly && !arrival && !opening) return;
     priorCanvas = can;
     priorKey = key;
     if (can.width !== Math.round(W * dpr) || can.height !== Math.round(H * dpr)) {
@@ -97,6 +110,7 @@
       can.height = Math.round(H * dpr);
     }
 
+    const lacquerRed = night ? tealBack : redBack;
     const c = can.getContext('2d', { alpha: false });
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     const sm = H * 8 > W * 9,
@@ -112,14 +126,14 @@
       WY = (p) => (p - cy) / (co + (si * (p - cy)) / F),
       relP = (a) => P(...a);
 
-    const bgKey = W + '-' + H + '-' + dpr;
+    const bgKey = W + '-' + H + '-' + dpr + '-' + night;
     if (!BG.has(bgKey)) {
       const b = document.createElement('canvas');
       b.width = can.width;
       b.height = can.height;
       const q = b.getContext('2d');
       q.scale(dpr, dpr);
-      drawCloth(q, W, H, sm, cy, textures);
+      drawCloth(q, W, H, sm, cy, textures, night);
       BG.clear();
       BG.set(bgKey, b);
     }
@@ -131,11 +145,12 @@
     // For the two side players, tilt physically outward around the base so the lacquerRed rear broadens in the camera.
     function world(i, u, v, z) {
       const [R, O] = orient[i.rel],
-        rot = i.kind === 'standing' ? (i.rel === 0 ? (sm ? -0.87 : -0.56) : i.rel === 2 ? 0.18 : 0.52) : 0,
+        rot = i.tilt ?? (i.kind === 'standing' ? (i.rel === 0 ? (sm ? -0.87 : -0.56) : i.rel === 2 ? 0.18 : 0.52) : 0),
         cs = Math.cos(rot),
         sn = Math.sin(rot);
+      if (i.tilt != null) z -= i.h / 2;
       const y = v * cs + z * sn,
-        high = z * cs - v * sn + Math.abs(sn) * i.d * 0.48;
+        high = z * cs - v * sn + (i.tilt == null ? Math.abs(sn) * i.d * 0.48 : 0);
       return [i.x + R[0] * u + O[0] * y, i.y + R[1] * u + O[1] * y, i.z + high];
     }
     function cornersOf(i, w, d, z, rad) {
@@ -251,10 +266,13 @@
             nz = normal[2] / length;
           const normalLamp = nx * L[0] + ny * L[1] + nz * L[2];
           const O = orient[rel][1],
-            rear = nx * O[0] + ny * O[1] < -0.38;
+            rear =
+              i.tilt != null
+                ? (nx * O[0] + ny * O[1]) * Math.cos(i.tilt) - nz * Math.sin(i.tilt) < -0.38
+                : nx * O[0] + ny * O[1] < -0.38;
           const bottom = rows[q + 1][1] <= h * (standing ? 0.07 : 0.28);
           let material = (back ? !bottom : standing ? rear || bottom : bottom) ? lacquerRed : ivo;
-          if (standing && rel === 0 && !bottom) material = ivo;
+          if (standing && rel === 0 && i.tilt == null && !bottom) material = ivo;
           const aim = material === lacquerRed ? 0.98 : 0.855;
           const mid = (aim + 0.13 * Math.max(-0.75, normalLamp)) * (q === 0 ? 0.86 : 1);
           const spec = Math.max(0, normalLamp - 0.45) * 0.07;
@@ -286,7 +304,7 @@
         c.restore();
       }
       if (standing) {
-        if (rel === 0) {
+        if (rel === 0 && (i.tilt == null || i.tilt < Math.atan2(si, co)) && t >= 0) {
           const f = d / 2 + 0.03;
           const outline = [
             [-0.436, 0.995],
@@ -329,7 +347,7 @@
           [w * 0.4, -d * 0.14],
           [-w * 0.4, -d * 0.14],
         ].map(([u, v]) => relP(world(i, u, v, h + 0.014)));
-        if (rel !== 0) poly(c, cap, '#db6339');
+        if (rel !== 0) poly(c, cap, night ? '#459e8b' : '#db6339');
       } else {
         const a = w * 0.46,
           b = d * 0.46;
@@ -409,12 +427,16 @@
     const portraitFar = Math.max(H * (tablet ? 0.178 : 0.158), Math.min(W * 0.12, H * 0.067) + 2 * H * 0.012 + 52);
     const now = performance.now();
     if (fly && (reduced() || now - fly.time >= 230)) fly = null;
-    if (arrival && (reduced() || now - arrival.time >= 260)) arrival = null;
-    if (fly || arrival) schedule();
+    if (opening && now - opening.time >= opening.duration) opening = null;
+    if (arrival && now - arrival.time >= arrival.duration) arrival = null;
+    if (fly || arrival || opening) schedule();
     const farY = WY(sm ? portraitFar : H * 0.082),
       nearY = WY(H * 0.973),
       sideX = W * (sm ? 0.416 : 0.341);
-    const ownW = Math.min(W / (sm ? 9.35 : 20.7), H * (sm ? 0.058 : 0.095));
+    const ownW = Math.min(
+      W / (sm ? (large ? 8.1 : 9.85) : large ? 17.4 : 21.7),
+      H * (sm ? (large ? 0.064 : 0.053) : large ? 0.11 : 0.09),
+    );
     const blocks = values.map((t, j) => ({ w: 1.018 + (drawn && j === values.length - 1 ? 0.28 : 0), t, j }));
     for (const m of mine.meld) {
       const n = m.kind === 'peng' ? 3 : 4;
@@ -435,23 +457,60 @@
       lines = [blocks.slice(0, cut), blocks.slice(cut)];
     }
     const frontScale = F / (F - nearY * si);
-    const unit = Math.min(ownW, (W * (sm ? 0.966 : 0.826)) / (frontScale * Math.max(...lines.map(width))));
+    const unit = Math.min(
+      ownW,
+      (W * (sm ? (large ? 0.975 : 0.868) : large ? 0.934 : 0.792)) / (frontScale * Math.max(...lines.map(width))),
+    );
     const upperY = lines.length === 1 ? nearY : WY(H * 0.973 - unit * frontScale * 1.92);
     const rackTop = P(0, upperY - unit * 1.19, unit * 1.36)[1];
     can.parentElement.style.setProperty('--rack', Math.ceil(H - rackTop) + 'px');
+    can.parentElement.classList.toggle('large-hand', large);
     const riverCount = Math.max(...g.players.map((p) => p.river.filter((r) => !r.taken).length));
     const cols = sm ? 5 : 6,
       rows = Math.max(3, Math.ceil(riverCount / cols));
     const spread = sm ? 2.61 : 3.04;
     const reach = spread + rows * 1.32 + 0.82;
+
+    const layout = wallGeometry({ W, H, sm, rackTop, WY, sideX });
     const d = Math.min(
-      H * 0.061,
-      W * (sm ? 0.064 : 0.0318),
-      (sideX - oppW * 1.03) / reach,
-      (-farY - oppW * 0.65) / reach,
-      WY(rackTop - H * 0.008) / reach,
+      H * 0.058,
+      W * (sm ? 0.069 : 0.034),
+      (layout.x - layout.pitch * 0.95) / reach,
+      (layout.far - layout.pitch * 0.93) / reach,
+      (layout.near - layout.pitch * 1.68) / reach,
     );
     const half = d * spread;
+    const stage = { c, can, P, sm, night, layout, cy, W, H, half, s, now, mapSeat, textures };
+    const step = choreography(stage, opening, arrival);
+    const targets = [[], [], [], []];
+    function standingPiece(piece) {
+      const who = (s.seat + piece.rel) % 4;
+      const index = targets[who].length;
+      targets[who].push(piece);
+      if (index >= step.shown[who]) return;
+      if (step.dealing) {
+        if (!piece.rel) {
+          const a = step.standing;
+          const tilt = ((1 - a) * Math.PI) / 2 + a * (sm ? -0.87 : -0.56);
+          const h = piece.h * (0.7 + 0.3 * a);
+          items.push({
+            ...piece,
+            h,
+            tilt,
+            hit: undefined,
+            y: piece.y - piece.w * (1.32 - a * 0.91),
+            z:
+              Math.cos(tilt) * h * 0.5 +
+              Math.abs(Math.sin(tilt)) * piece.d * 0.49 +
+              piece.w * 0.27 * Math.sin(Math.PI * a),
+          });
+        } else {
+          const target = piece.rel === 2 ? 0.18 : 0.52;
+          const tilt = target + (1 - step.standing) * 0.64;
+          items.push({ ...piece, tilt, z: Math.cos(tilt) * piece.h * 0.5 + Math.sin(tilt) * piece.d * 0.5 });
+        }
+      } else items.push(piece);
+    }
     function rack(rel, p) {
       const n = p.n,
         groups = p.meld;
@@ -468,7 +527,7 @@
         (rel === 1 && !sm ? H * 0.048 : 0);
       for (let j = 0; j < n; j++) {
         const [x, y] = mapSeat(rel, cur + w * 0.5, out);
-        tile(x, y, 0, w, w * 0.4, w * 1.36, rel, -1, 'standing');
+        standingPiece({ x, y, z: 0, w, d: w * 0.4, h: w * 1.36, rel, t: -1, kind: 'standing' });
         cur += w * 1.022;
       }
       for (const m of groups) {
@@ -523,28 +582,34 @@
           cur += unit * 0.1;
         } else {
           const gap = block.w - 1.018;
-          const incoming = arrival && drawn && block.j === values.length - 1 ? 1 - (now - arrival.time) / 260 : 0;
-          const lift = sel === block.j ? unit * 0.28 : unit * 0.23 * incoming * incoming;
-          tile(
-            cur + unit * (gap + 0.5 + incoming * incoming * 0.35),
-            yy - lift * 0.75,
-            lift,
-            unit,
-            unit * 0.38,
-            unit * 1.46,
-            0,
-            block.t,
-            'standing',
-            { hit: block.j },
-          );
+          const lift = sel === block.j ? unit * 0.28 : 0;
+          standingPiece({
+            x: cur + unit * (gap + 0.5),
+            y: yy - lift * 0.75,
+            z: lift,
+            w: unit,
+            d: unit * 0.38,
+            h: unit * 1.46,
+            rel: 0,
+            t: block.t,
+            kind: 'standing',
+            hit: block.j,
+          });
           cur += unit * block.w;
         }
       }
     }
+    wallLayer(stage, step);
     for (const i of items) shadow(i);
     const body = instrument(c, P, half, s);
+    can.dataset.winds = Array.from({ length: 4 }, (_, rel) => {
+      const seat = (s.seat + rel) % 4;
+      return s.seats[seat].wind + (g.dealer === seat ? '庄' : '');
+    }).join(' ');
     items.sort((a, b) => a.y + a.h * 0.35 + a.z * 0.15 - (b.y + b.h * 0.35 + b.z * 0.15));
     for (const i of items) solid(i);
+    if (step.dealing) openingOverlay(stage, step, targets);
+    if (step.moving) movingDraw(stage, step, targets, solid);
     if (can.hasAttribute('data-check-layout')) {
       const outline = (i) => {
         const p = [...cornersOf(i, i.w, i.d, 0, i.w * 0.06), ...cornersOf(i, i.w, i.d, i.h, i.w * 0.06)]
@@ -597,7 +662,7 @@
             v = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
           if (Math.abs(v) < 0.05) continue;
           if (u === null) u = v > 0;
-          else if (u !== (v > 0)) return false;
+          else if (u !== v > 0) return false;
         }
         return true;
       };
@@ -665,21 +730,26 @@
     priorCanvas = null;
     fly = null;
     arrival = null;
+    opening = null;
     lastEntry = null;
     lastEvent = '';
   }
-  function mount(can, s, sel, values) {
+  function mount(can, s, sel, values, clockNow = Date.now()) {
     loadMaterials();
     const last = s.game.last,
       count = s.game.players.reduce((n, p) => n + p.river.length, 0);
     const round = [s.code, s.matchId, s.round].join('-');
-    if (round !== lastEvent) {
-      fly = null;
-      arrival = null;
-    } else if (live?.s.turnSeq !== s.turnSeq) {
+    if (round !== lastEvent || live?.s.turnSeq !== s.turnSeq) {
+      const { game: g } = s;
       const time = performance.now();
-      fly = count > lastEntry && last ? { who: last.seat, time } : null;
-      arrival = s.game.drawn != null && s.seat === s.game.turn ? { time } : null;
+      const elapsed = Math.max(0, clockNow - g.openedAt);
+      const duration = s.phase === 'roll' ? g.rollReadyAt - g.openedAt : g.playAt ? OPENING_MS : 0;
+      opening = elapsed < duration && !count && !g.drawEvent ? { duration, time: time - elapsed } : null;
+      const sameRound = round === lastEvent;
+      fly = sameRound && count > lastEntry && last ? { who: last.seat, time } : null;
+      const event = g.drawEvent;
+      arrival =
+        sameRound && event?.turn === s.turnSeq ? { time, event, duration: DRAW_MS + (g.actions?.hu ? 560 : 0) } : null;
     }
     if (can !== live?.can) {
       obs?.disconnect();
@@ -691,5 +761,5 @@
     live = { can, s, sel, values };
     draw(live);
   }
-  window.JCTable = { mount, stop };
+  window.JCTable = { mount, stop, refresh: schedule };
 })();

@@ -40,7 +40,7 @@
     if (!s.game) return;
     const a = before.game,
       b = s.game;
-    if (s.phase === 'play' && before.phase !== 'play') return { kind: 'deal', seat: b.dealer, call: '开局' };
+    if (s.phase === 'roll' && before.phase !== 'roll') return { kind: 'deal', seat: b.dealer, call: '开局' };
     if (before.phase !== 'play' || !a) return;
     if (s.phase === 'result') {
       const w = b.result;
@@ -77,18 +77,18 @@
       before?.phase === 'play' &&
       s.phase === 'play' &&
       before.turnSeq !== s.turnSeq &&
-      s.game.drawn != null &&
-      s.game.turn === s.seat
+      s.game.drawEvent?.turn === s.turnSeq
     ) {
       const seq = String(s.seq);
-      setTimeout(
-        () => {
-          if (document.querySelector('#world')?.dataset.seq === seq) yuSound.click('draw');
-        },
-        event ? 245 : 25,
-      );
+      setTimeout(() => {
+        if (document.querySelector('#world')?.dataset.seq === seq) yuSound.click('draw');
+      }, 410);
     }
     if (!event) return;
+    if (event.kind === 'deal') {
+      yuSound.speak(event.call);
+      return;
+    }
     yuSound.event(event.kind, event.call);
     if (event.kind === 'win') {
       document.querySelector('.winnerart')?.classList.add('victory');

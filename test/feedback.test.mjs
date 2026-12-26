@@ -104,3 +104,26 @@ test('声音来自服务端公开状态，暗扣和暗杠不播牌名，昵称�
   next.game.kongs++;
   assert.equal(JCAction.derive(before, next).call, '暗杠');
 });
+
+test('首次点击时普通话音色列表尚未就绪，延迟发布后只播一次原来排队的开局', () => {
+  const { scope, calls, messages, voices } = audioHarness();
+  const original = voices.splice(0);
+  let timeout;
+  scope.setTimeout = (fn) => {
+    timeout = fn;
+    return 1;
+  };
+  scope.clearTimeout = () => {
+    timeout = null;
+  };
+  scope.yuSound.speak('开局');
+  assert.equal(calls.length, 0);
+  assert.equal(messages.length, 0);
+  assert.equal(typeof timeout, 'function');
+  voices.push(...original);
+  timeout();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].lang, 'zh-CN');
+  assert.equal(calls[0].text, '开局。');
+  assert.equal(messages.length, 0);
+});

@@ -5,7 +5,7 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 process.chdir(root);
 for (const d of ['dist/server', 'dist/.openai']) fs.mkdirSync(d, { recursive: true });
 let src = '';
-for (const name of ['public/scorebook.js', 'ledger.mjs', 'rules.mjs', 'engine.mjs', 'practice.mjs', 'app-api.mjs'])
+for (const name of ['public/scorebook.js','public/wall.js', 'ledger.mjs', 'rules.mjs', 'engine.mjs', 'practice.mjs', 'room-key.mjs','app-api.mjs'])
   src +=
     fs
       .readFileSync(name, 'utf8')

@@ -1,0 +1,82 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { handleApi } from '../app-api.mjs';
+
+function server() {
+  const rooms = new Map();
+  const store = {
+    cleanup() {},
+    count: () => rooms.size,
+    insert(r) {
+      rooms.set(r.code, structuredClone(r));
+      return true;
+    },
+    get(code) {
+      return structuredClone(rooms.get(code));
+    },
+    cas(r, seq) {
+      if (rooms.get(r.code).seq !== seq) return false;
+      rooms.set(r.code, structuredClone(r));
+      return true;
+    },
+  };
+  async function request(op, body, token) {
+    const res = await handleApi(
+      new Request('https://game.invalid/api/' + op, {
+        method: body ? 'POST' : 'GET',
+        headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+      }),
+      store,
+    );
+    const result = await res.json();
+    if ('state' in result) {
+      assert(!('lock' in result.state));
+      assert(!JSON.stringify(result.state).includes('"proof"'));
+      assert(!JSON.stringify(result.state).includes('"salt"'));
+    }
+    return { status: res.status, ...result };
+  }
+  return { request, rooms };
+}
+test('房间密码只在服务端校验，不能通过缺失密码、错误密码或伪造座位占座', async () => {
+  const { request, rooms } = server(),
+    password = crypto.randomUUID().slice(0, 18);
+  const host = await request('create', { name: '甲', password, avatar: 2 });
+  assert.equal(host.status, 201);
+  const code = host.state.code;
+  assert.equal(host.state.locked, true);
+  const before = structuredClone(rooms.get(code));
+  assert(!JSON.stringify(before).includes(password));
+  assert(!JSON.stringify(host).includes(password));
+  for (const wrong of [{}, { password: '错误口令', avatar: 0 }, { password: '    ' }, { password: 42 }]) {
+    const reply = await request('join', { name: '乙', code, ...wrong });
+    assert([400, 403].includes(reply.status));
+    assert.deepEqual(rooms.get(code), before);
+  }
+  const member = await request('join', { code, password, avatar: 3 });
+  assert.equal(member.status, 201);
+  assert.deepEqual(
+    member.state.seats.slice(0, 2).map((s) => s.avatar),
+    [2, 3],
+  );
+  assert.equal((await request('state?code=' + code, null, password)).status, 403);
+  assert.equal((await request('state?code=' + code, null, member.token)).status, 200);
+  const other = await request('create', { password });
+  assert.notDeepEqual(rooms.get(other.state.code).lock, rooms.get(code).lock);
+});
+test('普通房只填昵称，前端旧选项不生效，人物变更由服务端按席位广播', async () => {
+  const { request } = server();
+  const host = await request('create', { cfg: { strict: true, preset: 'courtyard' } });
+  assert.deepEqual(host.state.cfg, { preset: 'classic' });
+  assert.equal(host.state.locked, false);
+  const code = host.state.code;
+  const other = await request('join', { name: '乙', code });
+  assert.equal(other.status, 201);
+  for (const avatar of [-1, 4, 1.2, '3'])
+    assert.equal((await request('act', { code, type: 'avatar', avatar }, other.token)).status, 409);
+  assert.equal((await request('act', { code, type: 'avatar', avatar: 3 }, other.token)).status, 200);
+  const seen = await request('state?code=' + code, null, host.token);
+  assert.equal(seen.state.seats[1].avatar, 3);
+  assert.equal(seen.state.seats[0].avatar, 0);
+});

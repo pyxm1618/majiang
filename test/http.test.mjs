@@ -15,7 +15,21 @@ const changed=(await wake.json()).state;
 assert(changed.seq>host.state.seq);
 assert.equal(changed.seat,0);
 assert.equal(joins.filter(x=>x[0]===201).length,3);assert.equal(joins.filter(x=>x[0]===409).length,1);const seats=[host,...joins.filter(x=>x[0]===201).map(x=>x[1])].sort((a,b)=>a.state.seat-b.state.seat);assert.equal(new Set(seats.map(x=>x.token)).size,4);
-const get=i=>call('state?code='+code,null,seats[i].token);const go=(i,type,ext={})=>call('act',{code,type,round:0,matchId:1,...ext},seats[i].token);assert.equal((await call('state?code='+code))[0],403);assert.equal((await go(1,'start'))[0],409);for(let i=1;i<=3;i++)assert.equal((await go(i,'ready'))[0],200);assert.equal((await go(0,'start'))[0],200);let s=(await get(0))[1].state;let wrong=(s.game.turn+1)%4;assert.equal((await go(wrong,'discard',{turn:s.turnSeq,tile:0}))[0],409);
+const get=i=>call('state?code='+code,null,seats[i].token);const go=(i,type,ext={})=>call('act',{code,type,round:0,matchId:1,...ext},seats[i].token);assert.equal((await call('state?code='+code))[0],403);assert.equal((await go(1,'start'))[0],409);for(let i=1;i<=3;i++)assert.equal((await go(i,'ready'))[0],200);assert.equal((await go(0,'start'))[0],200);let s=(await get(0))[1].state;assert.equal(s.phase,'roll');
+for(let n=0;n<2;n++){
+ const turn=s.turnSeq,who=s.game.turn;
+ assert(s.game.players.every(p=>p.n===0));
+ assert.equal((await go((who+1)%4,'roll',{turn}))[0],409);
+ await new Promise(done=>setTimeout(done,Math.max(0,s.game.rollReadyAt-Date.now()+20)));
+ assert.equal((await go(who,'roll',{turn}))[0],200);
+ assert.equal((await go(who,'roll',{turn}))[0],409);
+ s=(await get(0))[1].state;
+ if(n===0){await stop();await boot();assert.deepEqual((await get(0))[1].state,s)}
+}
+assert.equal(s.phase,'play');
+assert.equal((await go(s.game.turn,'discard',{turn:s.turnSeq,tile:s.game.drawn}))[0],409);
+await new Promise(done=>setTimeout(done,Math.max(0,s.game.playAt-Date.now()+20)));
+let wrong=(s.game.turn+1)%4;assert.equal((await go(wrong,'discard',{turn:s.turnSeq,tile:0}))[0],409);
 await stop();await boot();assert.deepEqual((await get(0))[1].state,s);for(let i=0;i<4;i++){let x=(await get(i))[1].state;assert.equal(x.game.players.filter(p=>p.tiles).length,1);assert(x.game.players[i].tiles)}
 let steps=0,done=false;while(steps++<380){const all=await Promise.all([0,1,2,3].map(get));let views=all.map(x=>x[1].state);if(views[0].phase==='result'){assert(views.every(v=>JSON.stringify(v.game.result)===JSON.stringify(views[0].game.result)));assert.equal(views[0].game.result.delta.reduce((s,x)=>s+x,0),0);done=true;break}
 let choices=[];for(let i=0;i<4;i++){let v=views[i],g=v.game;if(g.claims?.options.length){let a=g.claims.options;choices.push(go(i,a.includes('hu')?'hu':a.includes('gang')?'gang':a.includes('peng')?'peng':'pass',{turn:v.turnSeq}))}else if(!g.claims&&g.actions){let a=g.actions,ts=Object.keys(a.ting);choices.push(go(i,a.hu?'hu':ts.length?'ting':'discard',{turn:v.turnSeq,tile:ts.length?+ts[0]:a.discards[0]}))}}

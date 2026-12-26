@@ -8,14 +8,32 @@
     track,
     foley,
     loading,
+    dice,
     accents,
     speaking,
     serial = 0,
-    lastKnock = 0;
+    lastKnock = 0,
+    packNumber = 0;
   const synth = window.speechSynthesis;
   let warned = false;
+  // Some browsers publish voices asynchronously, especially after the first tap.
+  let loadingVoices = false,
+    voiceDeadline;
+  function resumeSpeech() {
+    if (!loadingVoices || !speaker()) return;
+    clearTimeout(voiceDeadline);
+    loadingVoices = false;
+    readNext();
+  }
+  synth?.addEventListener?.('voiceschanged', resumeSpeech);
   synth?.getVoices();
   const segments = {
+    diceA: [0.205, 1.33, 0.96],
+    diceB: [3.112, 1.57, 0.96],
+    fetch: [9.056, 0.145, 0.61],
+    fetch2: [9.362, 0.155, 0.58],
+    fetch3: [10.8, 0.156, 0.56],
+    raise: [6.52, 0.74, 0.98],
     tap: [5.788, 0.27, 0.53],
     pass: [4.08, 0.24, 0.4],
     draw: [5.79, 0.37, 0.65],
@@ -86,7 +104,7 @@
     if (!context) return;
     const audible = enabled && !document.hidden;
     for (const [node, amount] of [
-      [track, level('music') * (speaking ? 0.005 : 0.012)],
+      [track, level('music') * (speaking ? 0.003 : 0.007)],
       [foley, level('fx') * 0.011],
     ]) {
       node.gain.setTargetAtTime(audible ? amount : 0, context.currentTime, 0.04);
@@ -110,6 +128,10 @@
   };
   function stopSpeech() {
     serial++;
+    if (loadingVoices) {
+      clearTimeout(voiceDeadline);
+      loadingVoices = false;
+    }
     pending.length = 0;
     if (!speaking) return;
     speaking = null;
@@ -126,6 +148,21 @@
     if (speaking || !pending.length) return;
     const voice = speaker();
     if (!voice) {
+      if (synth && !warned && !synth.getVoices().length) {
+        if (!loadingVoices) {
+          loadingVoices = true;
+          voiceDeadline = setTimeout(() => {
+            loadingVoices = false;
+            if (speaker()) readNext();
+            else if (pending.length) {
+              pending.length = 0;
+              warned = true;
+              toast('未找到普通话音色，请在系统中启用普通话语音');
+            }
+          }, 3200);
+        }
+        return;
+      }
       pending.length = 0;
       if (!warned) {
         warned = true;
@@ -186,7 +223,11 @@
         toast('动作声未加载，请刷新后重试');
         return null;
       });
-      decode('moon')
+      dice = decode('dice').catch(() => {
+        toast('骰子声未加载，请刷新');
+        return null;
+      });
+      decode('festival')
         .then((buffer) => {
           const music = context.createBufferSource();
           music.buffer = buffer;
@@ -214,6 +255,18 @@
   function click(type) {
     if (!enabled || !context || document.hidden || !level('fx')) return;
     const request = performance.now();
+    if (['diceA', 'diceB', 'fetch', 'raise'].includes(type)) {
+      dice.then((buffer) => {
+        if (buffer && enabled && !document.hidden && performance.now() - request < 420)
+          play(
+            buffer,
+            type === 'fetch' ? ['fetch', 'fetch2', 'fetch3', 'fetch'][packNumber++ % 4] : type,
+            0,
+            type === 'fetch' ? 0.975 + Math.random() * 0.11 : type.startsWith('dice') ? 0.83 : 1,
+          );
+      });
+      return;
+    }
     const extra = { deal: 'ready', ting: 'listen', gang: 'sweep', win: 'victory', peng: 'knock', ready: 'ready' }[type];
     if (extra)
       accents.then((buffer) => {

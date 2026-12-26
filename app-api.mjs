@@ -1,10 +1,11 @@
+import { protectRoom, acceptsKey } from './room-key.mjs';
 import { createPractice, advancePractice } from './practice.mjs';
 import { room, join, updateRoom, view, migrateRoom } from './engine.mjs';
 import { randomBelow } from './rules.mjs';
 export const TTL = 12 * 3600 * 1000;
 export async function handleApi(req, store) {
   const json = (value, status = 200) =>
-    new Response(JSON.stringify(value), {
+    new Response(JSON.stringify(value.state ? { ...value, serverTime: Date.now() } : value), {
       status,
       headers: {
         'content-type': 'application/json;charset=utf-8',
@@ -36,6 +37,15 @@ export async function handleApi(req, store) {
     }
     if (['create', 'practice', 'join'].includes(op)) {
       if (b.practice || b.bot || b.bots || b.auto) return json({ error: '仅支持四位真人入座' }, 409);
+      if (b.avatar !== undefined && (!Number.isInteger(b.avatar) || b.avatar < 0 || b.avatar > 3))
+        return json({ error: '人物不存在' }, 400);
+      if (
+        b.password !== undefined &&
+        (typeof b.password !== 'string' ||
+          b.password.length > 32 ||
+          (b.password !== '' && (!b.password.trim() || b.password.length < 4)))
+      )
+        return json({ error: '房间密码需为四到三十二位' }, 400);
       if (b.name !== undefined && typeof b.name !== 'string') return json({ error: '昵称格式无效' }, 400);
       if (b.cfg !== undefined && (!b.cfg || typeof b.cfg !== 'object' || Array.isArray(b.cfg)))
         return json({ error: '房规格式无效' }, 400);
@@ -43,9 +53,12 @@ export async function handleApi(req, store) {
     if (op === 'create' || op === 'practice') {
       await store.cleanup(now - TTL);
       if ((await store.count()) >= 256) return json({ error: '茶馆已满，请稍后再来' }, 503);
+      const lock = op === 'create' && b.password ? await protectRoom(b.password) : null;
       for (let it = 0; it < 5; it++) {
         const code = String(100000 + randomBelow(900000)),
           r = op === 'practice' ? createPractice(code, b.name, now) : room(code, b.name, b.cfg || {}, now);
+        if (lock) r.lock = lock;
+        if (b.avatar !== undefined) r.seats[0].avatar = b.avatar;
         if (await store.insert(r)) return json({ token: r.seats[0].token, state: view(r, 0) }, 201);
       }
       return json({ error: '房号繁忙' }, 503);
@@ -60,8 +73,11 @@ export async function handleApi(req, store) {
       // Legacy mixed tables cannot convert a computer seat to a new player mid-hand.
       if (!r.practice && r.seats.some((s) => s?.bot)) return json({ error: '旧版练习桌已停用，请另开四人房' }, 410);
       if (op === 'join') {
+        if (!(await acceptsKey(r.lock, b.password)))
+          return json({ error: b.password ? '房间密码不正确' : '此房间已加密，请输入密码' }, 403);
         migrateRoom(r, now);
         const i = join(r, b.name);
+        if (b.avatar !== undefined) r.seats[i].avatar = b.avatar;
         r.seq++;
         r.updated = now;
         if (await store.cas(r, old)) return json({ token: r.seats[i].token, state: view(r, i) }, 201);
@@ -73,6 +89,9 @@ export async function handleApi(req, store) {
       let changed = migrateRoom(r, now);
       if (get && r.practice && advancePractice(r, now)) changed = true;
       if (op === 'act') {
+        if(r.phase==='play'&&r.game.playAt>now&&!['leave','avatar'].includes(b.type)){
+         return json({error:'请等起牌结束'},409);
+        }
         if (b.type === 'start') r.seats[i].ready = true;
         updateRoom(r, i, b, now);
         changed = true;

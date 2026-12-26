@@ -1,5 +1,5 @@
 import { counts } from './rules.mjs';
-import { room, start, act } from './engine.mjs';
+import { room, start, act, rollDice } from './engine.mjs';
 import { OPENING_CHIPS } from './ledger.mjs';
 
 // This is a separate table from its first deal. No vacant or disconnected seat
@@ -15,7 +15,14 @@ export function createPractice(code, name, now) {
   return r;
 }
 export function advancePractice(r, now) {
-  if (!r.practice || r.phase !== 'play') return false;
+  if (!r.practice) return false;
+  if (r.phase === 'roll') {
+    const { turn, rollReadyAt } = r.game;
+    if (turn === 0 || !r.seats[turn].bot || now < rollReadyAt + 1200) return false;
+    rollDice(r, turn, r.turnSeq, now);
+    return true;
+  }
+  if (r.phase !== 'play') return false;
   const g = r.game,
     q = g.claims;
   if (!q) {

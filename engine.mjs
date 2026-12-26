@@ -1,6 +1,17 @@
+import {
+  STACK_MS,
+  ROLL_MS,
+  secondRoller,
+  OPENING_MS,
+  DRAW_MS,
+  openingPlan,
+  dealSteps,
+  replacementSlot,
+  wrapSlot,
+} from './public/wall.js';
 import { OPENING_CHIPS, settleLedger } from './ledger.mjs';
 
-import { NAMES, randomBelow, tileWall, counts, win, waits, tingOptions, settle, PRESETS, reserve } from './rules.mjs';
+import { NAMES, randomBelow, tileWall, counts, win, tingOptions, settle, reserve } from './rules.mjs';
 export const WIND = ['东', '南', '西', '北'];
 export const stamp = () => Date.now();
 export const ticket = () =>
@@ -40,7 +51,7 @@ export function room(code, name, cfg = {}, now = stamp()) {
     round: 0,
     phase: 'lobby',
     seats: [member(name), null, null, null],
-    cfg: { preset: cfg.preset === 'courtyard' ? 'courtyard' : 'classic', strict: cfg.strict === true },
+    cfg: { preset: 'classic' },
     log: [],
     game: null,
   };
@@ -84,7 +95,7 @@ function legal(r) {
   const active = last !== null;
   g.turnActions = {
     discards: p.ting ? (active ? [last] : []) : [...new Set(hand)],
-    ting: p.ting ? {} : tingOptions(hand, m, r.cfg.strict),
+    ting: p.ting ? {} : tingOptions(hand, m),
     hu: false,
     an: [],
     bu: [],
@@ -93,23 +104,16 @@ function legal(r) {
   if (active && p.ting && !p.dead && p.ws.includes(last)) {
     const prev = hand.slice();
     remove(prev, last);
-    a.hu = !!win(prev, last, m, r.cfg.strict);
+    a.hu = !!win(prev, last, m);
   }
   if (!active || g.wall.length <= reserve(g.kongs + 1)) return;
   for (let t = 0; t < 34; t++) {
-    if (c[t] === 4) {
-      if (!p.ting) a.an.push(t);
-      else if (PRESETS[r.cfg.preset].tingKong && last === t) {
-        const h = hand.filter((x) => x !== t),
-          neww = waits(h, [...m, { kind: 'an', t }], r.cfg.strict);
-        if (p.ws.join() === neww.join()) a.an.push(t);
-      }
-    }
+    if (!p.ting && c[t] === 4) a.an.push(t);
     if (!p.ting && c[t] && m.some((x) => x.t === t && x.kind === 'peng')) a.bu.push(t);
   }
 }
-function newDeadline(r, now) {
-  r.game.due = now + (r.practice && r.game.turn !== 0 ? 880 : 60000);
+function newDeadline(r, now, animation = 0) {
+  r.game.due = now + animation + (r.practice && r.game.turn !== 0 ? 760 : 60000);
 }
 export function start(r, now = stamp(), rand = randomBelow) {
   if (r.phase !== 'lobby' && r.phase !== 'result') fail('牌桌状态已变化');
@@ -119,39 +123,64 @@ export function start(r, now = stamp(), rand = randomBelow) {
   } else if (r.seats.some((x) => x.bot || !x.token) || new Set(r.seats.map((s) => s.token)).size !== 4)
     fail('四位牌友都准备后才能开局');
   if (r.game?.matchFinal) fail('本场已清算');
-  const prev = r.game,
-    deck = tileWall(rand),
-    dice = [rand(6) + 1, rand(6) + 1],
-    dealer = !prev ? rand(4) : prev.nextDealer;
-  const cut = ((dealer + ((dice[0] + dice[1] - 1) % 4)) * 34 + (dice[0] + dice[1]) * 2) % 136;
-  const wall = deck.slice(cut).concat(deck.slice(0, cut));
-  const pp = Array.from({ length: 4 }, blank);
-  for (let batch = 0; batch < 3; batch++)
-    for (let seat = 0; seat < 4; seat++) pp[(dealer + seat) % 4].hand.push(...wall.splice(0, 4));
-  for (let i = 0; i < 4; i++) pp[(dealer + i) % 4].hand.push(wall.shift());
-  const d = wall.shift();
-  pp[dealer].hand.push(d);
+  const dealer = r.game ? r.game.nextDealer : rand(4);
   r.round++;
-  r.phase = 'play';
+  r.phase = 'roll';
   r.game = {
-    players: pp,
+    players: Array.from({ length: 4 }, blank),
     dealer,
-    wall,
-    dice,
+    wall: tileWall(rand),
+    opening: null,
+    openedAt: now,
+    rollReadyAt: now + STACK_MS,
+    drawEvent: null,
     turn: dealer,
-    drawn: d,
+    drawn: null,
     kongs: 0,
     claims: null,
     last: null,
     due: 0,
     result: null,
+    turnActions: null,
     nextDealer: dealer,
   };
   r.log = [];
   log(r, '开局 · ' + r.seats[dealer].name + '坐庄');
   st(r);
+}
+
+// Only the acting seat may trigger a roll. Values come from the server,
+// never the request. Until the second throw the complete deck stays in the wall.
+export function rollDice(r, i, turn, now = stamp(), rand = randomBelow) {
+  if (r.phase !== 'roll' || turn !== r.turnSeq) fail('骰子已交给下一位');
+  const g = r.game;
+  if (i !== g.turn) fail('还没轮到你掷骰子');
+  if (now < g.rollReadyAt) fail('请等骰子落稳');
+  const pair = [rand(6) + 1, rand(6) + 1];
+  g.openedAt = now;
+  st(r);
+  log(r, r.seats[i].name + ' 掷出 ' + pair.join('、'));
+  if (!g.opening) {
+    const roller = secondRoller(g.dealer, pair);
+    g.opening = { first: pair, roller };
+    g.turn = roller;
+    g.rollReadyAt = now + ROLL_MS;
+    return;
+  }
+  const plan = openingPlan(g.dealer, g.opening.first, pair);
+  const ordered = g.wall.slice(plan.cut).concat(g.wall.slice(0, plan.cut));
+  for (const { seat, offsets } of dealSteps(g.dealer)) {
+    for (const offset of offsets) g.players[seat].hand.push(ordered[offset]);
+  }
+  g.wall = ordered.slice(53);
+  g.opening = plan;
+  g.rollReadyAt = null;
+  g.playAt = now + OPENING_MS;
+  g.turn = g.dealer;
+  g.drawn = ordered[52];
+  r.phase = 'play';
   legal(r);
-  newDeadline(r, now);
+  newDeadline(r, now, OPENING_MS);
 }
 function end(r, info) {
   const g = r.game;
@@ -162,7 +191,7 @@ function end(r, info) {
     info.winner,
   );
   r.phase = 'result';
-  g.result = { ...info, ...ledger, players: r.seats.map((s) => s.name) };
+  g.result = { ...info, ...ledger, players: r.seats.map((s) => s.name), avatars: r.seats.map((s, i) => s.avatar ?? i) };
   g.matchFinal = ledger.zeroSeats.length > 0;
   g.claims = null;
   g.turnActions = null;
@@ -188,7 +217,10 @@ function draw(r, who, tail, now) {
     });
     return;
   }
-  const t = tail ? g.wall.pop() : g.wall.shift(),
+  const cut = g.opening?.cut ?? 0;
+  const slot = tail ? replacementSlot(cut, g.kongs - 1) : wrapSlot(cut + 136 - g.wall.length - g.kongs);
+  g.drawEvent = { slot, tail, who, at: now, turn: r.turnSeq + 1 };
+  const t = tail ? g.wall.splice(g.wall.length - (g.kongs % 2 ? 2 : 1), 1)[0] : g.wall.shift(),
     p = g.players[who];
   p.hand.push(t);
   p.missPeng = [];
@@ -198,23 +230,20 @@ function draw(r, who, tail, now) {
   g.claims = null;
   st(r);
   legal(r);
-  newDeadline(r, now);
+  newDeadline(r, now, DRAW_MS);
 }
 function finishWin(r, who, from, t, rob = false) {
   const g = r.game,
     p = g.players[who],
     h = p.hand.slice();
   if (from === null) remove(h, t);
-  const v = win(h, t, p.meld, r.cfg.strict);
+  const v = win(h, t, p.meld);
   if (!v || p.dead || !p.ting) fail('和牌条件不满足');
   const v2 = settle({
     value: v,
-    preset: r.cfg.preset,
     winner: who,
     dealer: g.dealer,
     from,
-    melds: p.meld,
-    afterKong: p.afterKong,
     fromTing: from !== null && g.players[from].ting,
     rob,
   });
@@ -235,7 +264,7 @@ function ask(r, from, t, rob, now) {
       p = g.players[i],
       c = p.hand.filter((x) => x === t).length,
       actions = [];
-    if (p.ting && !p.dead && p.ws.includes(t) && win(p.hand, t, p.meld, r.cfg.strict)) actions.push('hu');
+    if (p.ting && !p.dead && p.ws.includes(t) && win(p.hand, t, p.meld)) actions.push('hu');
     if (!rob && !p.ting) {
       if (c === 3 && g.wall.length > reserve(g.kongs + 1)) actions.push('gang');
       if (c >= 2 && !p.missPeng.includes(t)) actions.push('peng');
@@ -355,6 +384,13 @@ export function updateRoom(r, i, b, now = stamp()) {
   const scoped = ['start', 'ready', 'rematch', 'restart', 'leave'];
   if (scoped.includes(b.type) && (b.matchId !== r.matchId || b.round !== r.round)) fail('房间已更新，请刷新后重试');
   switch (b.type) {
+    case 'avatar':
+      if (!Number.isInteger(b.avatar) || b.avatar < 0 || b.avatar > 3) fail('人物不存在');
+      s.avatar = b.avatar;
+      break;
+    case 'roll':
+      rollDice(r, i, b.turn, now);
+      break;
     case 'trust':
       fail('请由本人手动出牌');
     case 'ready':
@@ -392,7 +428,7 @@ export function updateRoom(r, i, b, now = stamp()) {
         break;
       }
       if (r.phase === 'result' && !r.game?.matchFinal) fail('本桌尚有后续对局');
-      if (r.phase === 'play') fail('本局请留座，返回原房间可继续');
+      if (r.phase === 'play' || r.phase === 'roll') fail('本局请留座，返回原房间可继续');
       r.seats[i] = null;
       if (i === r.host) {
         r.host = r.seats.findIndex(Boolean);
@@ -409,6 +445,7 @@ export function view(r, i) {
       (s, z) =>
         s && {
           name: s.name,
+          avatar: s.avatar ?? z,
           ...(r.practice && s.bot ? { bot: true } : {}),
           score: s.score,
           ready: s.ready,
@@ -416,6 +453,7 @@ export function view(r, i) {
         },
     );
   const base = {
+    locked: !!r.lock,
     practice: !!r.practice,
     migrationNote: r.migrationNote || '',
     matchId: r.matchId,
@@ -427,7 +465,7 @@ export function view(r, i) {
     turnSeq: r.turnSeq,
     phase: r.phase,
     round: r.round,
-    cfg: r.cfg,
+    cfg: { preset: 'classic' },
     seats,
     log: r.log,
   };
@@ -439,9 +477,13 @@ export function view(r, i) {
     game: {
       dealer: g.dealer,
       turn: g.turn,
-      dice: g.dice,
+      rollReadyAt: g.rollReadyAt,
+      playAt: g.playAt,
+      opening: g.opening,
+      openedAt: g.openedAt,
+      drawEvent: g.drawEvent,
       wallCount: g.wall.length,
-      left: Math.max(0, g.wall.length - reserve(g.kongs)),
+      left: r.phase === 'roll' ? null : Math.max(0, g.wall.length - reserve(g.kongs)),
       kongs: g.kongs,
       last: g.last,
       drawn: g.turn === i && !q ? g.drawn : null,
@@ -467,6 +509,12 @@ export function view(r, i) {
 // Live pre-ledger rooms retain identities and any in-flight hand. Old zero-based standings are never booked as chips.
 export function migrateRoom(r, now = stamp()) {
   let changed = false;
+  // Preserve older rooms, including their four credentials and in-flight tiles.
+  if (r.cfg?.strict === true || r.cfg?.preset !== 'classic') {
+    r.cfg = { preset: 'classic' };
+    if (r.phase === 'play' && !r.game.claims) legal(r);
+    changed = true;
+  }
   if (r.matchId === undefined) {
     r.matchId = 1;
     delete r.cfg.rounds;
