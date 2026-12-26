@@ -7,7 +7,7 @@
     pass: '过',
     an: '暗杠',
     bu: '补杠',
-    ting: '报听',
+    ting: '听',
     discard: '出牌',
   };
   function button(type, t = null, subtitle = '') {
@@ -77,7 +77,7 @@
     const seat = changed((p, q) => p.meld.length > q.meld.length);
     if (seat >= 0) return { kind: 'peng', seat, call: '碰' };
     const who = changed((p, q) => p.ting && !q.ting);
-    if (who >= 0) return { kind: 'ting', seat: who, call: '报听' };
+    if (who >= 0) return { kind: 'ting', seat: who, call: labels.ting };
     const last = b.last;
     if (last && b.players[last.seat].river.length > a.players[last.seat].river.length) {
       return { kind: 'wood', seat: last.seat, call: last.t >= 0 ? tileNames[last.t] : null };

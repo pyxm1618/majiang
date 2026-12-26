@@ -117,7 +117,7 @@ test('逐个牌名送往普通话声线，快速碰杠胡保持顺序，找不�
 
 test('声音来自服务端公开状态，暗扣和暗杠不播牌名，昵称和日志不会触发胡牌', () => {
   const {
-    scope: { JCAction },
+    scope: { JCAction, yuSound }, calls,
   } = audioHarness();
   const before = {
     phase: 'play',
@@ -133,7 +133,12 @@ test('声音来自服务端公开状态，暗扣和暗杠不播牌名，昵称�
   me.river.push({ hidden: true, t: -1 });
   next.game.last = { seat: 0, t: -1 };
   me.ting = true;
-  assert.equal(JCAction.derive(before, next).call, '报听');
+  const action = JCAction.derive(before, next);
+  assert.equal(action.call, '听');
+  const buttons = JCAction.markup({ an: [], bu: [], ting: { 17: [1] } }, null, 17);
+  assert.match(buttons, /data-act="ting"[^>]*><b>听<\/b>/);
+  yuSound.speak(action.call);
+  assert.equal(calls[0].text, '听！');
   me.ting = false;
   assert.equal(JCAction.derive(before, next).call, null);
   next.game.last.t = 17;
