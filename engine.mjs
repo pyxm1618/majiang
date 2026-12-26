@@ -419,11 +419,32 @@ export function act(r, i, b, now = stamp()) {
   if (hidden) draw(r, (i + 1) % 4, false, now);
   else ask(r, i, t, false, now);
 }
+function restartMatch(r, now) {
+  r.matchId++;
+  r.round = 0;
+  r.game = null;
+  r.phase = 'lobby';
+  r.seats.forEach((p) => {
+    p.score = OPENING_CHIPS;
+    p.ready = true;
+  });
+  start(r, now);
+}
+
+// Apply this in the same versioned write as the final ready vote. The
+// initial lobby still needs the host to start the first hand explicitly.
+export function advanceIfReady(r, now) {
+  if (r.phase !== 'result' || !r.seats.every((p) => p?.ready)) return;
+  if (r.game.matchFinal) restartMatch(r, now);
+  else start(r, now);
+}
+
 export function updateRoom(r, i, b, now = stamp()) {
   const s = r.seats[i];
   if (!s || s.bot) fail('身份无效');
   const scoped = ['start', 'ready', 'rematch', 'restart', 'leave'];
   if (scoped.includes(b.type) && (b.matchId !== r.matchId || b.round !== r.round)) fail('房间已更新，请刷新后重试');
+  if (['ready', 'rematch'].includes(b.type) && b.on !== undefined && typeof b.on !== 'boolean') fail('准备状态无效');
   switch (b.type) {
     case 'avatar':
       if (!Number.isInteger(b.avatar) || b.avatar < 0 || b.avatar > 3) fail('人物不存在');
@@ -453,15 +474,7 @@ export function updateRoom(r, i, b, now = stamp()) {
       if (i !== r.host) fail('仅房主可重开');
       if (r.phase !== 'result' || !r.game?.matchFinal) fail('本场尚未结束');
       if (!r.seats.every((p, j) => p && (j === r.host || p.ready))) fail('等待四位玩家同意重开');
-      r.matchId++;
-      r.round = 0;
-      r.game = null;
-      r.phase = 'lobby';
-      r.seats.forEach((p) => {
-        p.score = OPENING_CHIPS;
-        p.ready = true;
-      });
-      start(r, now);
+      restartMatch(r, now);
       break;
     case 'leave':
       if (r.practice) {

@@ -1,6 +1,6 @@
 import { protectRoom, acceptsKey } from './room-key.mjs';
 import { createPractice, advancePractice } from './practice.mjs';
-import { room, join, updateRoom, view, migrateRoom } from './engine.mjs';
+import { room, join, updateRoom, advanceIfReady, view, migrateRoom } from './engine.mjs';
 import { randomBelow } from './rules.mjs';
 export const TTL = 12 * 3600 * 1000;
 export async function handleApi(req, store) {
@@ -94,6 +94,7 @@ export async function handleApi(req, store) {
         }
         if (b.type === 'start') r.seats[i].ready = true;
         updateRoom(r, i, b, now);
+        if (b.type === 'ready' || b.type === 'rematch') advanceIfReady(r, now);
         changed = true;
       }
       if (changed) {
