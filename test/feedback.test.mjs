@@ -1,0 +1,106 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import { NAMES } from '../rules.mjs';
+
+// Check the speech request boundary separately from listening tests on a real device.
+function audioHarness() {
+  const calls = [],
+    messages = [];
+  const voices = [
+    { name: '日本語', voiceURI: 'ja', lang: 'ja-JP' },
+    { name: '广东话', voiceURI: 'yue', lang: 'zh-HK' },
+    { name: '婷婷', voiceURI: 'cn', lang: 'zh-CN', localService: true },
+  ];
+  const prefs = new Map();
+  const scope = {
+    document: { addEventListener() {}, hidden: false },
+    localStorage: { getItem: (k) => prefs.get(k), setItem: (k, v) => prefs.set(k, v) },
+    speechSynthesis: {
+      getVoices: () => voices,
+      speak: (line) => calls.push(line),
+      cancel: () => assert.fail('不应中断关键动作'),
+    },
+    SpeechSynthesisUtterance: class {
+      constructor(text) {
+        this.text = text;
+      }
+    },
+    toast: (message) => messages.push(message),
+  };
+  scope.window = scope;
+  for (const source of ['tiles.js', 'actions-v4.js', 'sound.js']) {
+    runInNewContext(readFileSync(new URL('../public/' + source, import.meta.url), 'utf8'), scope, { filename: source });
+  }
+  return { scope, voices, calls, messages };
+}
+
+test('34 张原始牌面与规则牌名对齐，筒数、竹节数和一条鸟纹逐种核对', () => {
+  const { scope } = audioHarness();
+  assert.deepEqual([...scope.tileNames], NAMES);
+  const faces = NAMES.map((_, i) => scope.JCTileArt(i));
+  assert.equal(new Set(faces).size, 34);
+  assert(faces.every((f) => f.length && !/undefined|NaN/.test(f)));
+  for (let n = 1; n <= 9; n++) {
+    assert.equal(faces[n + 8].match(/data-unit="dot"/g)?.length, n);
+    if (n === 1) assert.match(faces[18], /data-unit="bird"/);
+    else assert.equal(faces[n + 17].match(/data-unit="bamboo"/g)?.length, n);
+  }
+});
+
+test('逐个牌名送往普通话声线，快速碰杠胡保持顺序，找不到普通话不改用日语', () => {
+  const {
+    scope: { yuSound },
+    voices,
+    calls,
+    messages,
+  } = audioHarness();
+  assert.equal(yuSound.speaker('ja').voiceURI, 'cn');
+  for (const name of NAMES) {
+    yuSound.speak(name);
+    assert.equal(calls.at(-1).text, name);
+    assert.equal(calls.at(-1).lang, 'zh-CN');
+    calls.at(-1).onend();
+  }
+  const start = calls.length;
+  for (const call of ['碰', '杠', '胡了']) yuSound.speak(call);
+  assert.equal(calls.length, start + 1);
+  for (const expected of ['碰！', '杠！', '胡了！']) {
+    assert.equal(calls.at(-1).text, expected);
+    calls.at(-1).onend();
+  }
+  assert(calls.at(-1).pitch > calls.at(-2).pitch);
+  voices.pop();
+  yuSound.speak('九筒');
+  assert.match(messages[0], /普通话/);
+  assert.equal(calls.length, start + 3);
+});
+
+test('声音来自服务端公开状态，暗扣和暗杠不播牌名，昵称和日志不会触发胡牌', () => {
+  const {
+    scope: { JCAction },
+  } = audioHarness();
+  const before = {
+    phase: 'play',
+    seq: 1,
+    code: '112234',
+    game: { players: [{ meld: [], river: [], ting: false }], kongs: 0 },
+  };
+  const next = structuredClone(before);
+  next.seq++;
+  next.log = ['某人 胡了'];
+  assert.equal(JCAction.derive(before, next), undefined);
+  const me = next.game.players[0];
+  me.river.push({ hidden: true, t: -1 });
+  next.game.last = { seat: 0, t: -1 };
+  me.ting = true;
+  assert.equal(JCAction.derive(before, next).call, '报听');
+  me.ting = false;
+  assert.equal(JCAction.derive(before, next).call, null);
+  next.game.last.t = 17;
+  assert.equal(JCAction.derive(before, next).call, '九筒');
+  me.meld.push({ kind: 'an', t: -1 });
+  next.game.kongs++;
+  assert.equal(JCAction.derive(before, next).call, '暗杠');
+});

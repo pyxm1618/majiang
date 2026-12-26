@@ -1,14 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {room,join,start,act,view,autoMove} from '../engine.mjs';
+import {room,join,start,act,view} from '../engine.mjs';
 const read=f=>fs.readFileSync(new URL('../'+f,import.meta.url),'utf8');
 test('辅助牌河、动作文字记录和真人托管均无前端入口/弹层；计分表与实际桌面仍存在',()=>{
  const client=read('public/client.js'),table=read('public/table-v3.js'),css=read('public/atelier-v3.css')+read('public/actions-v4.css');
  assert.doesNotMatch(client,/(data-k="(?:river|log|trust)"|case'(?:river|log|trust)'|largeRivers|data-river-panel|各家出牌|对局记录|本局牌谱|查看牌谱|托管)/);
  assert.doesNotMatch(css,/\.(?:river-detail|visible-t|utility)\b/);
  assert.match(client,/data-k="scoresheet"/);assert.match(client,/查36行点数表/);assert.match(client,/data-k="rules"/);
- assert.match(client,/window\.JCTable\.mount/);assert.match(table,/for\(let rel=0;rel<4;rel\+\+\)/);
+ assert.match(client,/window\.JCTable\.mount/);assert.match(table.replace(/\s+/g,''),/for\(letrel=0;rel<4;rel\+\+\)/);
+ assert.doesNotMatch(client,/data-k="bots"|电脑补齐/);
+ assert.match(client,/单人试打/);
 });
 test('删辅助入口不影响原桌四人舍牌、副露和内部事件；本局仍由实际玩家动作推进',()=>{
  const r=room('987654','甲');for(let i=1;i<4;i++)join(r,'牌友'+i);

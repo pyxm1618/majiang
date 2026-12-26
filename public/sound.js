@@ -1,16 +1,266 @@
-// Original musical miniature “院灯初上” and synthesized tile/wood foley. No samples or external media.
-(()=>{let ac,master,music,fx,timer,ix=0,enabled=localStorage.getItem('yuci.audio')!=='off';const def={music:46,fx:73},level=(k,v)=>{if(!Object.hasOwn(def,k))return 0;const old=localStorage.getItem('yuGain.'+k);const n=Math.max(0,Math.min(100,v===undefined?(old===null?def[k]:+old):v));if(v!==undefined){localStorage.setItem('yuGain.'+k,String(n));const target=k==='music'?music:fx;if(target)target.gain.setTargetAtTime(n/100,ac.currentTime,.03)}return n};const phrase=[0,null,3,7,null,10,7,null,5,null,2,null,null,3,0,null,7,null,10,14,12,null,7,null,5,3,null,2,null,null,0,null];const midi=n=>440*2**((n-69)/12);
-function tone(f,t,len,vol,type='sine',det=0,output){if(!ac)return;const o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.value=f;o.detune.value=det;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+.012);g.gain.exponentialRampToValueAtTime(.0001,t+len);o.connect(g).connect(output||music);o.start(t);o.stop(t+len+.04)}
-function beat(){if(!enabled||!ac||document.hidden)return;let t=ac.currentTime+.025,n=phrase[ix%phrase.length],root=[53,53,51,48][Math.floor(ix/8)%4];if(n!==null){tone(midi(n+65),t,1.5,.08,'triangle');tone(midi(n+77),t+.29,.95,.016);tone(midi(n+65)*2.01,t,.24,.014)}if(ix%8===0){tone(midi(root-12),t,3.5,.10);tone(midi(root-5),t+.22,3,.035)}ix++}
-function start(){if(!enabled)return;if(!ac){const C=window.AudioContext||window.webkitAudioContext;if(!C)return;ac=new C();master=ac.createGain();master.gain.value=.37;master.connect(ac.destination);music=ac.createGain();fx=ac.createGain();music.gain.value=level('music')/100;fx.gain.value=level('fx')/100;music.connect(master);fx.connect(master)}if(ac.state==='suspended')ac.resume().catch(()=>{});if(!timer){beat();timer=setInterval(beat,610)}}
-function impact(t,pitch=950,weight=.8){const len=Math.floor(ac.sampleRate*.068),b=ac.createBuffer(1,len,ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<len;i++)d[i]=(Math.random()-.5)*Math.exp(-i/(len*.08));const a=ac.createBufferSource(),g=ac.createGain(),f=ac.createBiquadFilter();f.type='bandpass';f.frequency.value=pitch;f.Q.value=.78;g.gain.value=.57*weight;a.buffer=b;a.connect(f).connect(g).connect(fx);a.start(t);tone(pitch*.64,t,.051,.105*weight,'triangle',0,fx);tone(164,t+.014,.087,.105*weight,'sine',0,fx)}
-function click(type){if(!enabled||!ac)return;let t=ac.currentTime+.006;
-if(type==='gang'){impact(t,1050,1.07);impact(t+.068,815,.92);impact(t+.144,1300,1);tone(285,t+.14,.22,.14,'sine',0,fx);return}
-if(type==='peng'){impact(t,1300,1.04);impact(t+.083,860,.93);tone(490,t+.092,.11,.09,'triangle',0,fx);return}
-if(type==='pass'){tone(415,t,.066,.05,'triangle',0,fx);return}
-if(type==='wood'){impact(t,1370,.71);tone(310,t+.026,.095,.055,'sine',0,fx);return}
-if(type==='win'){[0,7,9,14].forEach((v,i)=>tone(midi(65+v),t+i*.13,1,.12,'triangle',0,fx));return}
-if(type==='tap'){tone(660,t,.055,.10,'triangle',0,fx);return}
-if(type==='ting'){tone(midi(74),t,.18,.10,'sine',0,fx);tone(midi(81),t+.11,.45,.10,'triangle',0,fx);return}let len=ac.sampleRate*.055|0,b=ac.createBuffer(1,len,ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<len;i++)d[i]=(Math.random()-.5)*Math.exp(-i/(len*.10));let src=ac.createBufferSource(),g=ac.createGain(),f=ac.createBiquadFilter();f.type='highpass';f.frequency.value=850;g.gain.value=.52;src.buffer=b;src.connect(f).connect(g).connect(fx);src.start(t);tone(type==='peng'?520:970,t,.075,.16,'triangle',0,fx);tone(380,t+.022,.11,.08,'sine',0,fx);if(type==='peng')tone(505,t+.085,.075,.13,'triangle',0,fx)}
-window.yuSound={start,click,level,on:()=>enabled,toggle(){enabled=!enabled;localStorage.setItem('yuci.audio',enabled?'on':'off');if(!enabled){clearInterval(timer);timer=null;if(ac)ac.suspend()}else start();return enabled}};document.addEventListener('pointerdown',start,{once:true});document.addEventListener('visibilitychange',()=>{if(document.hidden&&ac)ac.suspend();else if(ac&&enabled)start()})})();
-
+// Audio comes from the game's own soundtrack and close-miked tile samples.
+// The browser speaks only fixed public calls using an explicitly selected Mandarin voice.
+(() => {
+  'use strict';
+  const defaults = { music: 36, fx: 79, voice: 90 };
+  let enabled = localStorage.getItem('yuci.audio') !== 'off';
+  let context,
+    track,
+    foley,
+    loading,
+    accents,
+    speaking,
+    serial = 0,
+    lastKnock = 0;
+  const synth = window.speechSynthesis;
+  let warned = false;
+  synth?.getVoices();
+  const segments = {
+    tap: [5.788, 0.27, 0.53],
+    pass: [4.08, 0.24, 0.4],
+    draw: [5.79, 0.37, 0.65],
+    wood: [0.259, 0.32, 1],
+    drop: [2.03, 0.31, 1.15],
+    crack: [4.08, 0.32, 0.87],
+    pair: [7.53, 0.58, 0.78],
+    deal: [9.53, 1.56, 0.9],
+    ready: [0.21, 2.65, 1.05],
+    listen: [4.04, 2.55, 0.51],
+    sweep: [7.36, 0.83, 0.49],
+    knock: [8.38, 0.84, 0.36],
+    victory: [11.05, 3.78, 0.68],
+  };
+  const calls = new Set([
+    ...window.tileNames,
+    '碰',
+    '杠',
+    '补杠',
+    '暗杠',
+    '报听',
+    '胡了',
+    '自摸',
+    '抢杠胡',
+    '荒庄',
+    '杠上开花',
+    '开局',
+  ]);
+  function level(k, value) {
+    if (!Object.hasOwn(defaults, k)) throw Error('音轨不存在');
+    const raw = value ?? localStorage.getItem('yuGain.' + k) ?? defaults[k];
+    const volume = Number.isFinite(+raw) ? Math.max(0, Math.min(100, +raw)) : defaults[k];
+    if (value !== undefined) {
+      localStorage.setItem('yuGain.' + k, String(volume));
+      if (k === 'voice' && !volume) stopSpeech();
+      adjust();
+    }
+    return volume;
+  }
+  function voices() {
+    const priority = (v) => {
+      const locale = v.lang.toLowerCase().replaceAll('_', '-');
+      return (
+        (locale === 'zh-cn' || locale.startsWith('zh-hans') ? 40 : 0) +
+        (/xiaoxiao|晓晓|晓艺|xiaoyi|tingting|婷婷|普通话|mei-jia|美佳|lili|丽丽|hanhan|xiaohan/i.test(v.name)
+          ? 16
+          : 0) +
+        (/premium|natural|enhanced|高质量|优质|自然/i.test(v.name) ? 24 : 0) +
+        (v.localService ? 1 : 0)
+      );
+    };
+    return (synth?.getVoices() || [])
+      .filter(
+        (v) =>
+          /^(?:zh[-_](?:CN|Hans|TW|Hant)|cmn)(?:[-_]|$)/i.test(v.lang) &&
+          !/yue|cantonese|广东话|粤语|香港|粤語|方言|四川话|东北话|陝西話|taiwanese hokkien/i.test(
+            v.name + ' ' + v.lang,
+          ),
+      )
+      .sort((a, b) => priority(b) - priority(a));
+  }
+  function speaker(id) {
+    const list = voices();
+    if (id !== undefined && list.some((v) => v.voiceURI === id)) localStorage.setItem('yu.mandarin', id);
+    return list.find((v) => v.voiceURI === localStorage.getItem('yu.mandarin')) || list[0];
+  }
+  function adjust() {
+    if (!context) return;
+    const audible = enabled && !document.hidden;
+    for (const [node, amount] of [
+      [track, level('music') * (speaking ? 0.005 : 0.012)],
+      [foley, level('fx') * 0.011],
+    ]) {
+      node.gain.setTargetAtTime(audible ? amount : 0, context.currentTime, 0.04);
+    }
+  }
+  // Keep calls ordered. During a burst, discard only superseded tile names,
+  // never cut the syllable in progress or interrupt a meld or win.
+  const pending = [];
+  const prosody = {
+    开局: [1.0, 1.04, '。'],
+    碰: [1.13, 1.08, '！'],
+    杠: [1.1, 0.98, '！'],
+    暗杠: [1.05, 0.96, '。'],
+    补杠: [1.06, 1.04, '。'],
+    报听: [0.98, 1.08, '！'],
+    胡了: [0.96, 1.15, '！'],
+    自摸: [0.95, 1.12, '！'],
+    杠上开花: [1.01, 1.14, '！'],
+    抢杠胡: [1.01, 1.12, '！'],
+    荒庄: [0.88, 0.92, '。'],
+  };
+  function stopSpeech() {
+    serial++;
+    pending.length = 0;
+    if (!speaking) return;
+    speaking = null;
+    synth.cancel();
+    adjust();
+  }
+  function speak(call) {
+    if (!enabled || document.hidden || !level('voice') || !calls.has(call)) return;
+    if (!Object.hasOwn(prosody, call) && pending.length && window.tileNames.includes(pending.at(-1))) pending.pop();
+    pending.push(call);
+    readNext();
+  }
+  function readNext() {
+    if (speaking || !pending.length) return;
+    const voice = speaker();
+    if (!voice) {
+      pending.length = 0;
+      if (!warned) {
+        warned = true;
+        toast('未找到普通话音色，请在系统中启用普通话语音');
+      }
+      return;
+    }
+    const call = pending.shift(),
+      [rate, pitch, punctuation] = prosody[call] || [1.03, 1.0, ''];
+    const line = new SpeechSynthesisUtterance(call + punctuation);
+    line.voice = voice;
+    line.lang = voice.lang;
+    line.volume = level('voice') / 100;
+    line.rate = rate;
+    line.pitch = pitch;
+    speaking = line;
+    adjust();
+    const settle = () => {
+      if (speaking !== line) return;
+      speaking = null;
+      adjust();
+      readNext();
+    };
+    line.onend = settle;
+    line.onerror = (e) => {
+      if (!['interrupted', 'canceled'].includes(e.error)) {
+        pending.length = 0;
+        toast('普通话语音不可用，请在声音设置切换音色');
+      }
+      settle();
+    };
+    synth.speak(line);
+  }
+  async function decode(name) {
+    const response = await fetch('/' + name + '.mp3');
+    if (!response.ok) throw Error('无法读取音轨 ' + name);
+    return context.decodeAudioData(await response.arrayBuffer());
+  }
+  function start() {
+    if (!enabled || document.hidden) return;
+    if (!context) {
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      if (!Audio) {
+        toast('当前浏览器不支持牌桌音效');
+        return;
+      }
+      context = new Audio();
+      track = context.createGain();
+      foley = context.createGain();
+      track.connect(context.destination);
+      foley.connect(context.destination);
+      adjust();
+      loading = decode('tiles').catch(() => {
+        toast('牌声未加载，请刷新后重试');
+        return null;
+      });
+      accents = decode('chimes').catch(() => {
+        toast('动作声未加载，请刷新后重试');
+        return null;
+      });
+      decode('moon')
+        .then((buffer) => {
+          const music = context.createBufferSource();
+          music.buffer = buffer;
+          music.loop = true;
+          music.connect(track);
+          music.start();
+        })
+        .catch(() => toast('配乐未加载，请刷新后重试'));
+    }
+    if (context.state !== 'running') context.resume().catch(() => toast('请点击声音设置恢复播放'));
+  }
+  function play(buffer, name, delay = 0, rate = 1) {
+    const [offset, duration, gain] = segments[name],
+      src = context.createBufferSource(),
+      amp = context.createGain();
+    src.buffer = buffer;
+    src.playbackRate.value = rate;
+    const t = context.currentTime + delay;
+    amp.gain.setValueAtTime(0, t);
+    amp.gain.linearRampToValueAtTime(gain, t + 0.005);
+    amp.gain.setTargetAtTime(0, t + duration / rate - 0.05, 0.01);
+    src.connect(amp).connect(foley);
+    src.start(t, offset, duration);
+  }
+  function click(type) {
+    if (!enabled || !context || document.hidden || !level('fx')) return;
+    const request = performance.now();
+    const extra = { deal: 'ready', ting: 'listen', gang: 'sweep', win: 'victory', peng: 'knock', ready: 'ready' }[type];
+    if (extra)
+      accents.then((buffer) => {
+        if (buffer && enabled && !document.hidden && performance.now() - request < 600)
+          play(buffer, extra, type === 'win' ? 0.58 : type === 'deal' ? 0.65 : 0.05);
+      });
+    if (type === 'ready') return;
+    loading.then((buffer) => {
+      if (!buffer || !enabled || document.hidden || performance.now() - request > 350) return;
+      if (type === 'wood') type = ['wood', 'drop', 'crack'][lastKnock++ % 3];
+      if (type === 'peng' || type === 'gang' || type === 'win') {
+        play(buffer, 'crack', 0, 1.07);
+        play(buffer, 'wood', 0.092, 0.96);
+        if (type !== 'peng') play(buffer, 'drop', 0.165, 0.88);
+        if (type === 'win') play(buffer, 'pair', 0.3, 1.2);
+      } else if (type === 'ting') {
+        play(buffer, 'draw');
+        play(buffer, 'drop', 0.13);
+      } else if (segments[type]) play(buffer, type, 0, type === 'tap' ? 1.18 : 1);
+    });
+  }
+  function event(fx, call) {
+    if (!enabled || !context || document.hidden) return;
+    const n = serial;
+    click(fx);
+    if (call)
+      setTimeout(() => {
+        if (n === serial && context) speak(call);
+      }, 82);
+  }
+  function toggle() {
+    enabled = !enabled;
+    localStorage.setItem('yuci.audio', enabled ? 'on' : 'off');
+    if (enabled) start();
+    else {
+      stopSpeech();
+    }
+    adjust();
+    return enabled;
+  }
+  window.yuSound = { start, click, level, voices, speaker, speak, event, on: () => enabled, toggle };
+  document.addEventListener('pointerdown', start, { once: true });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      stopSpeech();
+      if (context) context.suspend().catch(adjust);
+    } else if (context && enabled) start();
+    adjust();
+  });
+})();
