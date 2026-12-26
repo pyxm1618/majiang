@@ -10,7 +10,7 @@ function resultTable() {
   const r = room('166555', '南席');
   for (const name of ['西席', '北席', '东席']) join(r, name);
   r.seats.forEach((s) => (s.ready = true));
-  dealRound(r, 0, (n) => 3 % n);
+  dealRound(r, 0, (n) => 3 % n, 3);
   const g = r.game;
   Object.assign(g.players[0], {
     hand: [19, 19, 22, 22, 26, 26, 26],

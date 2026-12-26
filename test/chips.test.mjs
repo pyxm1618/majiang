@@ -37,7 +37,7 @@ test('5欠18，不负分、不补差，一人清零、他三席200；普通重�
 });
 test('同盘可两人甚至三人清零，排名并列；四席原房准备，再开全部50，旧代操作不得生效',()=>{
  const r=fixture(newRoom(),[85,5,11,99]);const tokens=r.seats.map(s=>s.token);go(r,0,'hu');assert.deepEqual(r.game.result.after,[119,0,0,81]);assert.deepEqual(r.game.result.zeroSeats,[1,2]);assert.deepEqual(r.game.result.ranks,[1,3,3,2]);
- const old={matchId:r.matchId,round:r.round,turn:r.turnSeq};go(r,1,'rematch');assert.throws(()=>go(r,0,'restart'));go(r,1,'rematch',{on:false});go(r,2,'rematch');go(r,3,'rematch');assert.throws(()=>go(r,0,'restart'));go(r,1,'rematch');assert.throws(()=>go(r,3,'restart'));go(r,0,'restart');assert.equal(r.phase,'roll');completeThrows(r);assert.equal(r.round,1);assert.equal(r.matchId,2);assert.equal(r.phase,'play');assert.deepEqual(r.seats.map(s=>s.token),tokens);assert.deepEqual(r.seats.map(s=>s.score),Array(4).fill(50));for(const t of ['ready','start','trust','rematch','restart','leave','hu'])assert.throws(()=>go(r,0,t,old));
+ const old={matchId:r.matchId,round:r.round,turn:r.turnSeq};go(r,1,'rematch');assert.throws(()=>go(r,0,'restart'));go(r,1,'rematch',{on:false});go(r,2,'rematch');go(r,3,'rematch');assert.throws(()=>go(r,0,'restart'));go(r,1,'rematch');assert.throws(()=>go(r,3,'restart'));go(r,0,'restart');assert.equal(r.phase,'roll');completeThrows(r);assert.equal(r.round,1);assert.equal(r.matchId,2);assert.equal(r.phase,'play');assert.deepEqual(r.seats.map(s=>s.token),r.order.map(i=>tokens[i]));assert.deepEqual(r.seats.map(s=>s.score),Array(4).fill(50));for(const t of ['ready','start','trust','rematch','restart','leave','hu'])assert.throws(()=>go(r,0,t,old));
  assert.deepEqual(settleLedger([170,10,10,10],[54,-18,-18,-18],0).after,[200,0,0,0]);
 });
 test('不再设1、4、8局上限，普通和/荒庄后不重置；新旧准备不能串盘；传统积分可持续多盘守恒',()=>{

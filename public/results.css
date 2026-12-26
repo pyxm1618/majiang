@@ -337,3 +337,24 @@
   .bill td,.bill th{padding-block:5px}
   .bill .glass{margin-top:8px}
 }
+
+.stage3 nav .board-link{width:auto;aspect-ratio:auto;align-self:stretch;padding:0 .75em;border-radius:9px;font:600 clamp(13px,1.9dvh,19px)/1 sans-serif}
+#sheet:has(.match-board){width:min(94vw,720px)}
+.match-board table{width:100%;border-collapse:collapse;table-layout:fixed;text-align:center;font:500 clamp(13px,2.6vw,19px)/1.35 sans-serif;font-variant-numeric:tabular-nums}
+.match-board th,.match-board td{padding:.65em 0;border-bottom:1px solid #d2b0703b;overflow-wrap:anywhere}
+.match-board th{font-size:.88em;color:#f0d294}
+.match-board thead,.match-board tfoot{background:#e2b46614}
+.match-board em,.match-board small{display:block;font:normal .8em/1.35 sans-serif;color:#e4c189}
+.match-board .won{color:#84edc7}
+.match-board .lost{color:#ffaca1}
+.match-board .live{background:#489b9124}
+.match-board .net{font-weight:700}
+.match-board p{text-align:center}
+@media(max-width:480px){
+  #panel:has(.match-board){padding-inline:6px}
+  .result-top nav:has([data-k=board]) svg,.result-top:has([data-k=board]) img{display:none}
+  .result-top nav:has([data-k=board]){gap:.5em}
+}
+@media(orientation:portrait){
+  .stage3 nav .board-link{position:absolute;right:0;top:calc(100% + 5px);height:clamp(28px,8vw,38px)}
+}

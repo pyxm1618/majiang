@@ -181,7 +181,7 @@ export function start(r, now = stamp(), rand = randomBelow) {
   } else if (r.seats.some((x) => x.bot || !x.token) || new Set(r.seats.map((s) => s.token)).size !== 4)
     fail('四位牌友都准备后才能开局');
   if (r.game?.matchFinal) fail('本场已清算');
-  const dealer = r.game ? r.game.nextDealer : rand(4);
+  const dealer = r.game ? r.game.nextDealer : r.openingDealer ?? null;
   const circle = circleForNextHand(r, dealer);
   const previous = previousHand(r);
   r.round++;
@@ -191,12 +191,13 @@ export function start(r, now = stamp(), rand = randomBelow) {
     circle,
     previous,
     dealer,
+    dealerRolls: dealer === null ? [] : null,
     wall: tileWall(rand),
     opening: null,
     openedAt: now,
     rollReadyAt: now + STACK_MS,
     drawEvent: null,
-    turn: dealer,
+    turn: dealer ?? r.host,
     drawn: null,
     kongs: 0,
     claims: null,
@@ -206,7 +207,7 @@ export function start(r, now = stamp(), rand = randomBelow) {
     nextDealer: dealer,
   };
   r.log = [];
-  log(r, '开局 · ' + r.seats[dealer].name + '坐庄');
+  log(r, dealer === null ? '新场 · 掷骰定庄' : '开局 · ' + r.seats[dealer].name + '坐庄');
   st(r);
 }
 
@@ -221,6 +222,20 @@ export function rollDice(r, i, turn, now = stamp(), rand = randomBelow) {
   g.openedAt = now;
   st(r);
   log(r, r.seats[i].name + ' 掷出 ' + pair.join('、'));
+  if (g.dealer === null) {
+    const total = pair[0] + pair[1];
+    g.dealerRolls.push({ seat: i, pair, total });
+    g.rollReadyAt = now + ROLL_MS;
+    if (total < 12 && g.dealerRolls.length < 4) {
+      g.turn = (i + 1) % 4;
+    } else {
+      const best = g.dealerRolls.reduce((a, b) => b.total > a.total ? b : a);
+      g.dealer = g.nextDealer = g.turn = best.seat;
+      r.openingDealer = best.seat;
+      log(r, r.seats[best.seat].name + '以' + best.total + '点坐庄');
+    }
+    return;
+  }
   if (!g.opening) {
     const roller = secondRoller(g.dealer, pair);
     g.opening = { first: pair, roller };
@@ -255,6 +270,10 @@ function end(r, info, now) {
   r.phase = 'result';
   g.result = { ...info, ...ledger, players: r.seats.map((s) => s.name), avatars: r.seats.map((s, i) => s.avatar ?? i) };
   g.matchFinal = ledger.zeroSeats.length > 0;
+  if (g.matchFinal) {
+    r.history ??= [];
+    r.history.push(matchRow(r, ledger.after));
+  }
   g.claims = null;
   g.turnActions = null;
   g.nextDealer = followingDealer(g, info.winner);
@@ -456,7 +475,58 @@ export function act(r, i, b, now = stamp()) {
   if (hidden) draw(r, (i + 1) % 4, false, now);
   else ask(r, i, t, false, now);
 }
+// Seat indices change between matches. All score columns stay in original player order.
+function inPlayerOrder(r, values) {
+  return r.order ? [0, 1, 2, 3].map(id => values[r.order.indexOf(id)]) : [...values];
+}
+
+function matchRow(r, scores) {
+  return { matchId: r.matchId, base: r.openingChips, scores: inPlayerOrder(r, scores) };
+}
+
+function scoreboard(r, i) {
+  const g = r.game;
+  const names = g.result?.players ?? r.seats.map(s => s.name);
+  const current = matchRow(r, g.result?.after ?? r.seats.map(s => s.score));
+  const rows = [...(r.history ?? [])];
+  // Pre-scoreboard saves can have a final receipt but no archived entry.
+  if (g.matchFinal && rows.at(-1)?.matchId !== r.matchId) rows.push(current);
+  const totals = [0, 0, 0, 0];
+  let base = 0;
+  for (const row of rows) {
+    base += row.base;
+    row.scores.forEach((n, k) => totals[k] += n);
+  }
+  return {
+    names: inPlayerOrder(r, names), me: r.order?.[i] ?? i, rows,
+    live: g.matchFinal ? null : current,
+    totals, net: totals.map(n => n - base),
+  };
+}
+
+// New wind -> previous hand's wind. These are all permutations in which
+// everyone changes wind AND opposite player. Keep seat 0 as the practice human.
+function shuffleSeats(r) {
+  const choices = [[1, 3, 0, 2], [2, 0, 3, 1], [2, 3, 1, 0], [3, 2, 0, 1]];
+  const previous = r.game.dealer;
+  const eligible = choices.filter(winds => (previous + winds[0]) % 4 !== r.openingDealer);
+  const winds = eligible[randomBelow(eligible.length)];
+  const byWind = winds.map(wind => (previous + wind) % 4);
+  const zero = byWind.indexOf(0);
+  const swap = byWind.slice(zero).concat(byWind.slice(0, zero));
+  const order = r.order ?? [0, 1, 2, 3];
+  r.seats.forEach((p, i) => { p.avatar ??= i; });
+  r.order = swap.map(i => order[i]);
+  r.seats = swap.map(i => r.seats[i]);
+  r.host = swap.indexOf(r.host);
+  r.openingDealer = swap.indexOf(byWind[0]);
+}
+
 function restartMatch(r, now) {
+  r.history ??= [];
+  if (r.history.at(-1)?.matchId !== r.matchId)
+    r.history.push(matchRow(r, r.game.result.after));
+  shuffleSeats(r);
   r.matchId++;
   r.openingChips = OPENING_CHIPS;
   r.round = 0;
@@ -569,7 +639,7 @@ export function view(r, i) {
           ...(r.practice && s.bot ? { bot: true } : {}),
           score: s.score,
           ready: s.ready,
-          wind: WIND[windIndex(z, g?.dealer || 0)],
+          wind: g?.dealer === null ? '' : WIND[windIndex(z, g?.dealer || 0)],
         },
     );
   const base = {
@@ -597,6 +667,8 @@ export function view(r, i) {
     ...base,
     game: {
       dealer: g.dealer,
+      scoreboard: scoreboard(r, i),
+      dealerRolls: g.dealerRolls,
       circle: g.circle,
       circleEnd: !!g.circleEnd,
       continueAt: g.continueAt ?? null,

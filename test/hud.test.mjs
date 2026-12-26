@@ -15,7 +15,7 @@ function makeTable(dealer) {
   const r = room('345678', '晋商');
   for (const name of ['青岩', '云鹤', '明月']) join(r, name);
   r.seats.forEach((s) => (s.ready = true));
-  dealRound(r, 0, (n) => dealer % n);
+  dealRound(r, 0, (n) => dealer % n, dealer);
   return r;
 }
 

@@ -1,3 +1,4 @@
+import { electDealer } from './deal-round.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { room, join, start, view, rollDice, updateRoom } from '../engine.mjs';
@@ -13,7 +14,9 @@ test('第一掷和第二掷只由对应本人触发，等待、刷新、抢掷�
   for (const name of ['乙', '丙', '丁']) join(r, name);
   r.seats.forEach((s) => (s.ready = true));
   start(r, 300, () => 0);
-  const time = 300 + STACK_MS;
+  assert.equal(r.game.rollReadyAt, 300 + STACK_MS);
+  electDealer(r, 0);
+  const time = r.game.rollReadyAt;
   assert.equal(r.game.dealer, 0);
   const turn = r.turnSeq;
   const before = structuredClone(r);
@@ -56,7 +59,7 @@ test('首掷 5 或 9 点回到东家，仍需另点一次，不接受第一个�
     [3, 6],
   ]) {
     const r = createPractice('521144', '本人', 0);
-    r.game.dealer = r.game.turn = 0;
+    electDealer(r, 0);
     const turn = r.turnSeq;
     rollDice(r, 0, turn, 10000, scripted(...first));
     assert.equal(r.game.turn, 0);
@@ -70,7 +73,7 @@ test('首掷 5 或 9 点回到东家，仍需另点一次，不接受第一个�
 });
 test('试打里的电脑只负责自己的骰子，玩家在任一掷停留再久也不能被代掷', () => {
   const r = createPractice('111199', '本人', 1000);
-  r.game.turn = r.game.dealer = 0;
+  electDealer(r, 0);
   assert(!advancePractice(r, 1e7));
   assert.equal(r.game.opening, null);
   rollDice(r, 0, r.turnSeq, 1e7, scripted(1, 1));
@@ -79,8 +82,8 @@ test('试打里的电脑只负责自己的骰子，玩家在任一掷停留再�
   assert(advancePractice(r, 1e7 + ROLL_MS + 1200));
   assert.equal(r.phase, 'play');
   const next = createPractice('632541', '本人', 0);
-  next.game.turn = next.game.dealer = 1;
-  rollDice(next, 1, next.turnSeq, 2000, scripted(1, 3));
+  electDealer(next, 1);
+  rollDice(next, 1, next.turnSeq, next.game.rollReadyAt, scripted(1, 3));
   assert.equal(next.game.turn, 0);
   assert(!advancePractice(next, 1e8));
   assert.equal(next.phase, 'roll');

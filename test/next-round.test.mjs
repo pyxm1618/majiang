@@ -12,7 +12,7 @@ function finished({ final = false, practice = false } = {}) {
     r.practice = true;
     for (const p of r.seats.slice(1)) Object.assign(p, { bot: true, token: null });
   }
-  dealRound(r, Date.now() - 60000, () => 0);
+  dealRound(r, 0, () => 0, 0);
   const g = r.game;
   // Readiness is requested when the fourth dealer loses, or a balance reaches zero.
   g.circle.position = 4;
@@ -83,7 +83,10 @@ test('有人清零须四人同意再开一场。退出一席后禁止重开，�
   await send(0, false);
   await send(3);
   assert.equal(snapshot().phase, 'result');
-  await send(0);
+  const board = (await send(0)).state.game.scoreboard;
+  assert.deepEqual(board.totals, before.game.result.after);
+  assert.deepEqual(board.net, board.totals.map(v => v - 50));
+  assert.equal(board.rows.length, 1);
   const next = snapshot();
   assert.equal(next.matchId, before.matchId + 1);
   assert.equal(next.round, 1);
@@ -112,4 +115,17 @@ test('错误的准备标志不能当作同意开局', async () => {
   const before = snapshot();
   assert.equal((await send(0, 'false')).status, 409);
   assert.deepEqual(snapshot(), before);
+});
+
+test('最后一个点准备的人换位后立刻看到自己的视角', async () => {
+  for(let last=0;last<4;last++){
+    const {send,snapshot}=finished({final:true});
+    const before=snapshot();
+    for(let i=0;i<4;i++) if(i!==last) await send(i);
+    const {state}=await send(last);
+    assert.equal(state.seats[state.seat].name,before.seats[last].name);
+    assert.equal(state.game.scoreboard.me,last);
+    assert.equal(state.game.scoreboard.rows.length,1);
+    assert.equal(state.game.scoreboard.live.matchId,2);
+  }
 });

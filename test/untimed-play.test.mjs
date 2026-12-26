@@ -27,7 +27,7 @@ test('真人出牌和应牌没有期限，过了两小时仍由本人确认', ()
   const r = room('782631', '甲', {}, 0);
   for (const name of ['乙','丙','丁']) join(r,name);
   r.seats.forEach(s => s.ready = true);
-  dealRound(r, 0, () => 0);
+  dealRound(r, 0, () => 0, 0);
   const g = r.game;
   assert(!('due' in g));
   assert(!g.botMoveAt);
@@ -51,15 +51,13 @@ test('真人出牌和应牌没有期限，过了两小时仍由本人确认', ()
 });
 test('试打桌只延迟电脑动作，真人思考再久也不会代打', () => {
   const r = createPractice('287635','本人',0);
-  r.game.dealer=r.game.turn=1;
-  completeThrows(r);
+  completeThrows(r, undefined, 1);
   const g=r.game;
   assert.equal(g.botMoveAt,g.playAt+760);
   assert.equal(advancePractice(r,g.playAt+750),false);
   assert(advancePractice(r,g.playAt+760));
   const human = createPractice('287649','本人',0);
-  human.game.dealer=human.game.turn=0;
-  completeThrows(human);
+  completeThrows(human, undefined, 0);
   assert(!human.game.botMoveAt);
   const before=structuredClone(human);
   assert.equal(advancePractice(human,36000000),false);

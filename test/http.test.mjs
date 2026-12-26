@@ -16,7 +16,7 @@ assert(changed.seq>host.state.seq);
 assert.equal(changed.seat,0);
 assert.equal(joins.filter(x=>x[0]===201).length,3);assert.equal(joins.filter(x=>x[0]===409).length,1);const seats=[host,...joins.filter(x=>x[0]===201).map(x=>x[1])].sort((a,b)=>a.state.seat-b.state.seat);assert.equal(new Set(seats.map(x=>x.token)).size,4);
 const get=i=>call('state?code='+code,null,seats[i].token);const go=(i,type,ext={})=>call('act',{code,type,round:0,matchId:1,...ext},seats[i].token);assert.equal((await call('state?code='+code))[0],403);assert.equal((await go(1,'start'))[0],409);for(let i=1;i<=3;i++)assert.equal((await go(i,'ready'))[0],200);assert.equal((await go(0,'start'))[0],200);let s=(await get(0))[1].state;assert.equal(s.phase,'roll');
-for(let n=0;n<2;n++){
+for(let n=0;n<6 && s.phase==='roll';n++){
  const turn=s.turnSeq,who=s.game.turn;
  assert(s.game.players.every(p=>p.n===0));
  assert.equal((await go((who+1)%4,'roll',{turn}))[0],409);
