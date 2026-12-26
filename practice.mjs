@@ -26,7 +26,7 @@ export function advancePractice(r, now) {
   const g = r.game,
     q = g.claims;
   if (!q) {
-    if (!g.turn || !r.seats[g.turn].bot || now < g.due) return false;
+    if (!g.turn || !r.seats[g.turn].bot || now < (g.botMoveAt ?? g.due ?? g.playAt)) return false;
     act(r, g.turn, chooseMove(r, g.turn), now);
     return true;
   }

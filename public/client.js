@@ -96,9 +96,9 @@ function ginkgo() {
 function lobby() {
   app.className = 'foyer';
   app.innerHTML = `<div class="panorama"></div>${ginkgo()}
- <header><div class="club"><img src="/mark.svg" alt="">晋椿雀馆</div>${toolsBar()}</header>
+ <header><div class="club"><img src="/mark.svg" alt="">榆次麻将</div>${toolsBar()}</header>
  <section class="modes">
-  <h1>榆次麻将</h1>
+  <h1>雀神之神</h1>
   <div class="subtitle">四人好友场</div>
   <button class="plaque create" data-k="createDialog"><strong>创建房间</strong></button>
   <button class="plaque join" data-k="joinDialog"><strong>加入房间</strong></button>
@@ -191,7 +191,7 @@ function rulesInfo() {
  <h3>按点数表结算</h3>
  <p>缺一色的小项是门清、断幺、单口边坎吊。零项烂胡，一项好胡，两项或三项按表。过牌等龙不会多算单口。凑一色为一种数字花色加字牌。风一色单钓将按风吊，对倒按风碰。多种成牌取应收高的一行。</p>
  <p>已上架点炮三家分付。未上架点炮或被抢补杠，由一人包付，闲家胡用大包，庄家胡用包庄。自摸直接查自摸栏。上架后不能杠，没有杠上开花，不另加杠分。每人 100 点，支付以余额为限，有人清零本场结束。</p>
- <p>真人超时只提醒，不代打。原浏览器打开原链接可回座，房间 12 小时无操作过期。</p>
+ <p>真人出牌、应牌不限时。点手牌只选中，再点「出牌」或「报听」确认。原浏览器打开原链接可回座，房间 12 小时无操作过期。</p>
  <button class="glass" data-k="scoresheet">返回点数表</button>`);
 }
 function chosenAvatar() {
@@ -270,7 +270,7 @@ function waiting() {
        : `<button class="guest empty" data-k="share"><span>＋</span>邀请入座</button>`,
    )
    .join('')}</div>
- <aside><h3>榆次麻将</h3>
+ <aside><h3>雀神之神</h3>
  <dl><dt>人数</dt><dd>${filled} / 4</dd><dt>初始积分</dt><dd>100 点</dd><dt>报听</dt><dd>缺一门</dd><dt>入座</dt><dd>${s.locked ? '凭密码' : '凭房号'}</dd><dt>本场结束</dt><dd>有人清零</dd></dl>
  <button class="glass" data-k="rules">查看点数表</button></aside>
  </section>
@@ -285,7 +285,7 @@ function badge(s, rel) {
     active = window.JCAction.isActive(s, i),
     prompt = window.JCAction.turnLabel(s, i);
   const turn = prompt
-    ? `<span class="seat-turn" data-seat="${i}" role="status" aria-label="${E(prompt)}"><span class="turn-action">${E(prompt)}</span>${v.bot ? '' : '<span class="turn-time" aria-hidden="true"></span>'}</span>`
+    ? `<span class="seat-turn" data-seat="${i}" role="status" aria-label="${E(prompt)}"><span class="turn-action">${E(prompt)}</span></span>`
     : '';
   return `<div class="opbadge rel${rel}${active ? ' active' : ''}${i === g.dealer ? ' dealer' : ''}" aria-label="${E(v.name)}，${v.wind}家，手牌${p.n}张，积分${v.score}">
  ${portrait(i)}${i === g.dealer ? '<strong class="dealer-seal" aria-label="庄家">庄</strong>' : ''}<i class="wind ${i === g.dealer ? 'banker' : ''}">${v.wind}</i>
@@ -315,7 +315,7 @@ function play() {
     app.className = 'tablepage';
     app.innerHTML = `<section class="stage3">
   <canvas id="world"></canvas>
-  ${s.practice ? '<button class="table-info" data-k="quit"><b>单人试打</b><small>退出试打</small></button>' : `<button class="table-info" data-k="share"><b>榆次麻将</b><small>房号 ${s.code}</small></button>`}${toolsBar()}
+  ${s.practice ? '<button class="table-info" data-k="quit"><b>单人试打</b><small>退出试打</small></button>' : `<button class="table-info" data-k="share"><b>雀神之神</b><small>房号 ${s.code}</small></button>`}${toolsBar()}
   <div class="players"></div><div class="hand-hit"></div><div class="decisions"></div>
   </section>`;
   }
@@ -355,7 +355,7 @@ function result() {
     app.className = 'resultpage' + skin;
     app.innerHTML = `<article class="results" data-round="${key}">
       <div class="result-top">
-        <div><img src="/mark.svg" alt=""><span>榆次麻将</span><b>${heading}</b></div>
+        <div><img src="/mark.svg" alt=""><span>雀神之神</span><b>${heading}</b></div>
         <nav aria-label="结算核对">
           <button data-k="ledger">${icon('ledger')}积分明细</button>
           <button data-k="scoresheet" data-result>${icon('rules')}点数表</button>
@@ -382,25 +382,10 @@ function render() {
 }
 
 function clock() {
-  const timers = document.querySelectorAll('.turn-time');
   const countdown = $('[data-countdown]');
   if (countdown && state?.game?.continueAt != null)
     countdown.textContent = Math.max(0, Math.ceil((state.game.continueAt - Date.now() - serverOffset) / 1000));
   app.classList.toggle('offline', reconnecting);
-  if (!timers.length || state?.phase !== 'play') return;
-  const sec = Math.min(
-    state.game.claims ? 15 : 60,
-    Math.max(0, Math.ceil((state.game.due - Date.now() - serverOffset) / 1000)),
-  );
-  for (const timer of timers) {
-    const label = sec ? sec + '秒' : '';
-    if (timer.textContent !== label) timer.textContent = label;
-    if (timer.hidden !== !sec) {
-      timer.hidden = !sec;
-      window.JCTable.refresh();
-    }
-    timer.parentElement.classList.toggle('urgent', sec <= 10);
-  }
 }
 setInterval(clock, 400);
 async function api(op, b) {
@@ -550,7 +535,7 @@ async function share() {
     }
     if (state?.code !== current) return;
   }
-  const text = '晋椿雀馆 · 榆次麻将，房号 ' + state.code + '\n' + u.href;
+  const text = '雀神之神 · 榆次麻将，房号 ' + state.code + '\n' + u.href;
   modal(`<h2>房号 ${state.code}</h2>${local ? '<p>当前是本机地址，朋友无法直接打开。请让朋友使用启动窗口里的局域网地址，再输入上面的房号。</p>' : `<p>${u.protocol === 'http:' ? '请连接同一局域网。' : ''}朋友打开链接后，输入昵称即可入座。</p><input readonly class="shareurl" value="${E(u.href)}">`}
  <button class="gold" id="copy">${local ? '复制房号' : '复制邀请'}</button>`);
   $('#copy').onclick = async () => {
@@ -664,16 +649,13 @@ document.addEventListener('click', async (e) => {
       if (busy) return;
       const t = +el.dataset.t,
         j = +el.dataset.index;
-      if (t === selected && selectedIndex === j) await submitMove('discard', t);
-      else {
-        selected = t;
-        selectedIndex = j;
-        yuSound.click('tap');
-        play();
-        clock();
-        if (e.detail === 0)
-          document.querySelector('.hand-hit button[data-index="' + j + '"]')?.focus({ preventScroll: true });
-      }
+      if (t === selected && selectedIndex === j) return;
+      selected = t;
+      selectedIndex = j;
+      yuSound.click('tap');
+      play();
+      if (e.detail === 0)
+        document.querySelector('.hand-hit button[data-index="' + j + '"]')?.focus({ preventScroll: true });
       return;
     }
     case 'roll':

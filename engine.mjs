@@ -139,8 +139,8 @@ function legal(r) {
     if (c[t] && m.some((x) => x.t === t && x.kind === 'peng')) a.bu.push(t);
   }
 }
-function newDeadline(r, now, animation = 0) {
-  r.game.due = now + animation + (r.practice && r.game.turn !== 0 ? 760 : 60000);
+function schedulePracticeMove(r, now, animation = 0) {
+  if (r.practice) r.game.botMoveAt = r.seats[r.game.turn].bot ? now + animation + 760 : null;
 }
 function circleForNextHand(r, dealer) {
   const last = r.game;
@@ -200,7 +200,6 @@ export function start(r, now = stamp(), rand = randomBelow) {
     kongs: 0,
     claims: null,
     last: null,
-    due: 0,
     result: null,
     turnActions: null,
     nextDealer: dealer,
@@ -241,7 +240,7 @@ export function rollDice(r, i, turn, now = stamp(), rand = randomBelow) {
   g.drawn = ordered[52];
   r.phase = 'play';
   legal(r);
-  newDeadline(r, now, OPENING_MS);
+  schedulePracticeMove(r, now, OPENING_MS);
 }
 function end(r, info, now) {
   const g = r.game;
@@ -292,7 +291,7 @@ function draw(r, who, tail, now) {
   g.claims = null;
   st(r);
   legal(r);
-  newDeadline(r, now, DRAW_MS);
+  schedulePracticeMove(r, now, DRAW_MS);
 }
 function finishWin(r, who, from, t, rob, now) {
   const g = r.game,
@@ -355,7 +354,7 @@ function offerClaim(r, from, t, rob, pending, now) {
   const [[seat, actions], ...rest] = pending;
   g.claims = { from, t, rob, opts: { [seat]: actions }, pending: rest, replies: {}, id: r.turnSeq + 1, since: now };
   g.turnActions = null;
-  g.due = now + 15000;
+  if (r.practice) g.botMoveAt = null;
   st(r);
 }
 function finishBu(r, who, t, now) {
@@ -396,7 +395,7 @@ function resolve(r, now) {
         g.drawn = null;
         st(r);
         legal(r);
-        newDeadline(r, now);
+        schedulePracticeMove(r, now);
       }
       return;
     }
@@ -610,7 +609,6 @@ export function view(r, i) {
       kongs: g.kongs,
       last: g.last,
       drawn: g.turn === i && !q ? g.drawn : null,
-      due: g.due,
       result: g.result,
       ruling: end ? roundRuling(g) : undefined,
       dragonWaits: canPassWin ? dragonWaitsAfterPass(g.players[i], q ? q.t : g.drawn, !q) : undefined,
@@ -673,10 +671,7 @@ export function migrateRoom(r, now = stamp()) {
   if (legacy) {
     for (const s of r.seats) if (s) delete s.auto;
     r.manualPlayVersion = 1;
-    if (r.phase === 'play') {
-      if (r.game.claims) r.game.due = now + 15000;
-      else newDeadline(r, now);
-    }
+    if (r.phase === 'play' && !r.game.claims) schedulePracticeMove(r, now);
     changed = true;
   }
   return changed;

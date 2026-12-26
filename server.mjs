@@ -163,7 +163,7 @@ const arg = (k) => {
 const port = Number(arg('--port') || process.env.PORT || 8787);
 server.listen(port, arg('--host') || process.env.HOST || '0.0.0.0', () => {
   const a = server.address();
-  console.log('晋椿雀馆已开桌。主机：http://localhost:' + a.port);
+  console.log('雀神之神已开桌。主机：http://localhost:' + a.port);
   if (a.address === '127.0.0.1' || a.address === '::1') return;
   for (const address of privateAddresses())
     if (a.address === '0.0.0.0' || a.address === '::' || a.address === address)

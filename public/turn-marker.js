@@ -20,7 +20,7 @@ function choosePosition(marker, badge, stage, blocked) {
   const label = marker.querySelector('.turn-action');
   const full = marker.getAttribute('aria-label');
   const short = full.replace('等待', '').replace('轮到你', '请你').replace('你可以', '你可').replace('你可抢杠胡', '可抢杠胡');
-  for (const mode of ['normal', 'flat', 'compact', 'short', 'narrow']) {
+  for (const mode of ['normal', 'short', 'narrow']) {
     marker.dataset.size = mode;
     const text = mode === 'short' || mode === 'narrow' ? short : full;
     if (label.textContent !== text) label.textContent = text;

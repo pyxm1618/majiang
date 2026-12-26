@@ -23,5 +23,5 @@ fs.copyFileSync('.openai/hosting.json', 'dist/.openai/hosting.json');
 const w = await import('data:text/javascript;base64,' + Buffer.from(src).toString('base64'));
 if (typeof w.default.fetch !== 'function') throw Error('Worker export missing');
 const response = await w.default.fetch(new Request('https://test.invalid/'), {});
-if (!response.ok || !(await response.text()).includes('晋椿雀馆')) throw Error('Missing lobby');
+if (!response.ok || !(await response.text()).includes('雀神之神')) throw Error('Missing lobby');
 console.log('Worker verified:', Buffer.byteLength(src), 'bytes');

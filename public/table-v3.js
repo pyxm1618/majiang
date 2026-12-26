@@ -97,7 +97,6 @@ import { bounds, positionTurns } from './turn-marker.js';
         night,
         large,
         can.hasAttribute('data-check-layout'),
-        !!marker?.querySelector('.turn-time[hidden]'),
         s.code,
         s.round,
         s.seq,
