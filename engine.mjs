@@ -382,7 +382,9 @@ function finishBu(r, who, t, now) {
   const g = r.game,
     p = g.players[who];
   remove(p.hand, t);
-  p.meld.find((z) => z.kind === 'peng' && z.t === t).kind = 'bu';
+  const meld = p.meld.find((z) => z.kind === 'peng' && z.t === t);
+  meld.kind = 'bu';
+  meld.buTurn = r.turnSeq;
   g.kongs++;
   log(r, r.seats[who].name + ' 补杠');
   draw(r, who, true, now);
@@ -404,7 +406,7 @@ function resolve(r, now) {
       const p = g.players[i],
         kng = pr === 'gang';
       remove(p.hand, q.t, kng ? 3 : 2);
-      p.meld.push({ kind: kng ? 'ming' : 'peng', t: q.t, from: q.from });
+      p.meld.push({ kind: kng ? 'ming' : 'peng', t: q.t, from: q.from, turn: r.turnSeq });
       g.players[q.from].river.at(-1).taken = true;
       log(r, r.seats[i].name + ' ' + (kng ? '明杠' : '碰') + NAMES[q.t]);
       g.claims = null;
@@ -449,7 +451,7 @@ export function act(r, i, b, now = stamp()) {
   }
   if (k === 'an' && a.an.includes(t)) {
     remove(p.hand, t, 4);
-    p.meld.push({ kind: 'an', t });
+    p.meld.push({ kind: 'an', t, turn: r.turnSeq });
     g.kongs++;
     log(r, r.seats[i].name + ' 暗杠');
     draw(r, i, true, now);
@@ -469,7 +471,8 @@ export function act(r, i, b, now = stamp()) {
     p.ws = a.ting[t];
     log(r, r.seats[i].name + ' 上架报听');
   } else log(r, r.seats[i].name + ' 打出' + NAMES[t]);
-  p.river.push({ t, hidden, taken: false });
+  // A client can receive a discard and the responding meld in one poll.
+  p.river.push({ t, hidden, taken: false, turn: r.turnSeq });
   g.last = { seat: i, t: hidden ? -1 : t };
   g.drawn = null;
   if (hidden) draw(r, (i + 1) % 4, false, now);
@@ -707,7 +710,7 @@ export function view(r, i) {
         dragonOnly: z === i ? !!p.dragonOnly : undefined,
         ting: p.ting,
         meld: p.meld.map((m) => ({ ...m, t: m.kind === 'an' && z !== i && !end ? -1 : m.t })),
-        river: p.river.map((d) => ({ t: d.hidden && !end ? -1 : d.t, taken: d.taken, hidden: d.hidden })),
+        river: p.river.map((d) => ({ t: d.hidden && !end ? -1 : d.t, taken: d.taken, hidden: d.hidden, turn: d.turn })),
       })),
     },
   };

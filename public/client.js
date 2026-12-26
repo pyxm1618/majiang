@@ -516,6 +516,7 @@ async function poll() {
   }
 }
 function reset() {
+  yuSound.stopSpeech();
   window.JCTable.stop();
   clearTimeout(timer);
   if (cred) localStorage.removeItem(storeKey + '.' + cred.code);

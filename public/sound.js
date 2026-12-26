@@ -1,5 +1,5 @@
 // Audio comes from the game's own soundtrack and close-miked tile samples.
-// The browser speaks only fixed public calls, using the default available Mandarin voice.
+// The Mandarin pack contains only pre-recorded tile names and public actions.
 (() => {
   'use strict';
   const defaults = { music: 36, fx: 79, voice: 90 };
@@ -11,22 +11,11 @@
     dice,
     accents,
     speaking,
-    serial = 0,
+    voice,
+    recordings,
+    loadingVoice,
     lastKnock = 0,
     packNumber = 0;
-  const synth = window.speechSynthesis;
-  let warned = false;
-  // Some browsers publish voices asynchronously, especially after the first tap.
-  let loadingVoices = false,
-    voiceDeadline;
-  function resumeSpeech() {
-    if (!loadingVoices || !speaker()) return;
-    clearTimeout(voiceDeadline);
-    loadingVoices = false;
-    readNext();
-  }
-  synth?.addEventListener?.('voiceschanged', resumeSpeech);
-  synth?.getVoices();
   const segments = {
     diceA: [0.205, 1.33, 0.96],
     diceB: [3.112, 1.57, 0.96],
@@ -46,22 +35,56 @@
     listen: [4.04, 2.55, 0.51],
     sweep: [7.36, 0.83, 0.49],
     knock: [8.38, 0.84, 0.36],
-    victory: [11.05, 3.78, 0.68],
+    victory: [11.05, 3.78, 0.53],
   };
-  const calls = new Set([
-    ...window.tileNames,
-    '碰',
-    '杠',
-    '补杠',
-    '暗杠',
-    '听',
-    '胡了',
-    '自摸',
-    '抢杠胡',
-    '荒庄',
-    '杠上开花',
-    '开局',
-  ]);
+  // Start and length in seconds, with silent guards between MP3 clips.
+  const clips = {
+    '一万': [0.135, 0.755],
+    '二万': [1.025, 0.75],
+    '三万': [1.91, 0.904],
+    '四万': [2.949, 0.63],
+    '五万': [3.714, 0.735],
+    '六万': [4.584, 0.795],
+    '七万': [5.514, 0.725],
+    '八万': [6.374, 0.679],
+    '九万': [7.188, 0.79],
+    '一筒': [8.113, 0.875],
+    '二筒': [9.123, 0.83],
+    '三筒': [10.088, 0.73],
+    '四筒': [10.953, 0.895],
+    '五筒': [11.983, 0.77],
+    '六筒': [12.888, 0.64],
+    '七筒': [13.663, 0.815],
+    '八筒': [14.613, 0.805],
+    '九筒': [15.553, 0.735],
+    '一条': [16.423, 0.765],
+    '二条': [17.323, 0.769],
+    '三条': [18.227, 0.695],
+    '四条': [19.057, 0.975],
+    '五条': [20.167, 0.574],
+    '六条': [20.876, 0.955],
+    '七条': [21.966, 0.7],
+    '八条': [22.801, 0.665],
+    '九条': [23.601, 0.769],
+    '东风': [24.505, 0.63],
+    '南风': [25.27, 0.63],
+    '西风': [26.035, 0.78],
+    '北风': [26.95, 0.67],
+    '红中': [27.755, 0.714],
+    '发财': [28.604, 0.695],
+    '白板': [29.434, 0.725],
+    '碰': [30.294, 0.655],
+    '杠': [31.084, 0.485],
+    '补杠': [31.704, 0.765],
+    '暗杠': [32.604, 0.725],
+    '听': [33.464, 0.535],
+    '胡了': [34.134, 1.489],
+    '自摸': [35.758, 1.06],
+    '抢杠胡': [36.953, 1.01],
+    '荒庄': [38.098, 1.124],
+    '杠上开花': [39.357, 1.02],
+    '开局': [40.512, 0.885],
+  };
   function level(k, value) {
     if (!Object.hasOwn(defaults, k)) throw Error('音轨不存在');
     const raw = value ?? localStorage.getItem('yuGain.' + k) ?? defaults[k];
@@ -73,127 +96,72 @@
     }
     return volume;
   }
-  function voices() {
-    const priority = (v) => {
-      const locale = v.lang.toLowerCase().replaceAll('_', '-');
-      return (
-        (locale === 'zh-cn' || locale.startsWith('zh-hans') ? 40 : 0) +
-        (/xiaoxiao|晓晓|晓艺|xiaoyi|tingting|婷婷|普通话|mei-jia|美佳|lili|丽丽|hanhan|xiaohan/i.test(v.name)
-          ? 16
-          : 0) +
-        (/premium|natural|enhanced|高质量|优质|自然/i.test(v.name) ? 24 : 0) +
-        (v.localService ? 1 : 0)
-      );
-    };
-    return (synth?.getVoices() || [])
-      .filter(
-        (v) =>
-          /^(?:zh[-_](?:CN|Hans|TW|Hant)|cmn)(?:[-_]|$)/i.test(v.lang) &&
-          !/yue|cantonese|广东话|粤语|香港|粤語|方言|四川话|东北话|陝西話|taiwanese hokkien/i.test(
-            v.name + ' ' + v.lang,
-          ),
-      )
-      .sort((a, b) => priority(b) - priority(a));
-  }
-  function speaker() {
-    const list = voices();
-    return list.find((v) => v.default) || list[0];
-  }
   function adjust() {
     if (!context) return;
     const audible = enabled && !document.hidden;
     for (const [node, amount] of [
       [track, level('music') * (speaking ? 0.003 : 0.007)],
       [foley, level('fx') * 0.011],
+      [voice, level('voice') / 100],
     ]) {
       node.gain.setTargetAtTime(audible ? amount : 0, context.currentTime, 0.04);
     }
   }
-  // Keep calls ordered. During a burst, discard only superseded tile names,
-  // never cut the syllable in progress or interrupt a meld or win.
+  // Do not coalesce repeated tiles or interrupt one announcement with another.
   const pending = [];
-  const prosody = {
-    开局: [1.0, 1.04, '。'],
-    碰: [1.13, 1.08, '！'],
-    杠: [1.1, 0.98, '！'],
-    暗杠: [1.05, 0.96, '。'],
-    补杠: [1.06, 1.04, '。'],
-    听: [0.98, 1.08, '！'],
-    胡了: [0.96, 1.15, '！'],
-    自摸: [0.95, 1.12, '！'],
-    杠上开花: [1.01, 1.14, '！'],
-    抢杠胡: [1.01, 1.12, '！'],
-    荒庄: [0.88, 0.92, '。'],
-  };
   function stopSpeech() {
-    serial++;
-    if (loadingVoices) {
-      clearTimeout(voiceDeadline);
-      loadingVoices = false;
-    }
     pending.length = 0;
     if (!speaking) return;
+    speaking.onended = null;
+    speaking.stop();
     speaking = null;
-    synth.cancel();
     adjust();
   }
-  function speak(call) {
-    if (!enabled || document.hidden || !level('voice') || !calls.has(call)) return;
-    if (!Object.hasOwn(prosody, call) && pending.length && window.tileNames.includes(pending.at(-1))) pending.pop();
-    pending.push(call);
+  function loadVoice() {
+    if (recordings || loadingVoice || !level('voice')) return;
+    loadingVoice = decode('mandarin-v2')
+      .then(buffer => {
+        if (Object.values(clips).some(([offset, length]) => offset + length > buffer.duration))
+          throw Error('普通话报牌文件不完整');
+        recordings = buffer;
+      })
+      .catch(() => {
+        pending.length = 0;
+        toast('普通话报牌未加载，下次操作时重试');
+      })
+      .finally(() => {
+        loadingVoice = null;
+        readNext();
+      });
+  }
+  function speak(call, fx) {
+    if (!enabled || !context || document.hidden || !Object.hasOwn(clips, call)) return;
+    // Keep table sounds available even while speech loads or if its download fails.
+    const audible = level('voice') > 0;
+    if (fx && (!recordings || !audible)) click(fx);
+    if (!audible) return;
+    pending.push({ call, fx: recordings ? fx : null });
+    loadVoice();
     readNext();
   }
   function readNext() {
-    if (speaking || !pending.length) return;
-    const voice = speaker();
-    if (!voice) {
-      if (synth && !warned && !synth.getVoices().length) {
-        if (!loadingVoices) {
-          loadingVoices = true;
-          voiceDeadline = setTimeout(() => {
-            loadingVoices = false;
-            if (speaker()) readNext();
-            else if (pending.length) {
-              pending.length = 0;
-              warned = true;
-              toast('未找到普通话音色，请在系统中启用普通话语音');
-            }
-          }, 3200);
-        }
-        return;
-      }
-      pending.length = 0;
-      if (!warned) {
-        warned = true;
-        toast('未找到普通话音色，请在系统中启用普通话语音');
-      }
-      return;
-    }
-    const call = pending.shift(),
-      [rate, pitch, punctuation] = prosody[call] || [1.03, 1.0, ''];
-    const line = new SpeechSynthesisUtterance(call + punctuation);
-    line.voice = voice;
-    line.lang = voice.lang;
-    line.volume = level('voice') / 100;
-    line.rate = rate;
-    line.pitch = pitch;
-    speaking = line;
-    adjust();
-    const settle = () => {
-      if (speaking !== line) return;
+    if (!recordings || speaking || !pending.length || context.state !== 'running') return;
+    if (!enabled || document.hidden || !level('voice')) return;
+    const { call, fx } = pending.shift();
+    const [offset, length] = clips[call];
+    const src = context.createBufferSource();
+    src.buffer = recordings;
+    src.connect(voice);
+    src.onended = () => {
+      if (speaking !== src) return;
       speaking = null;
-      adjust();
       readNext();
+      if (!speaking) adjust();
     };
-    line.onend = settle;
-    line.onerror = (e) => {
-      if (!['interrupted', 'canceled'].includes(e.error)) {
-        pending.length = 0;
-        toast('普通话报牌暂不可用，请检查设备语音设置');
-      }
-      settle();
-    };
-    synth.speak(line);
+    speaking = src;
+    adjust();
+    src.start(context.currentTime, offset, length);
+    if (fx) click(fx);
   }
   async function decode(name) {
     const response = await fetch('/' + name + '.mp3');
@@ -230,8 +198,10 @@
       context.addEventListener('error', recoverOutput);
       track = context.createGain();
       foley = context.createGain();
+      voice = context.createGain();
       track.connect(context.destination);
       foley.connect(context.destination);
+      voice.connect(context.destination);
       adjust();
       loading = decode('tiles').catch(() => {
         toast('牌声未加载，请刷新后重试');
@@ -255,7 +225,9 @@
         })
         .catch(() => toast('配乐未加载，请刷新后重试'));
     }
-    if (context.state !== 'running') context.resume().catch(() => toast('请点击声音设置恢复播放'));
+    loadVoice();
+    if (context.state === 'running') readNext();
+    else context.resume().then(readNext).catch(() => toast('请点击声音设置恢复播放'));
   }
   function play(buffer, name, delay = 0, rate = 1) {
     const [offset, duration, gain] = segments[name],
@@ -289,17 +261,21 @@
     if (extra)
       accents.then((buffer) => {
         if (buffer && enabled && !document.hidden && performance.now() - request < 600)
-          play(buffer, extra, type === 'win' ? 0.58 : type === 'deal' ? 0.65 : 0.05);
+          play(buffer, extra, type === 'win' ? 0.72 : type === 'deal' ? 0.65 : 0.05);
       });
     if (type === 'ready') return;
     loading.then((buffer) => {
       if (!buffer || !enabled || document.hidden || performance.now() - request > 350) return;
       if (type === 'wood') type = ['wood', 'drop', 'crack'][lastKnock++ % 3];
-      if (type === 'peng' || type === 'gang' || type === 'win') {
+      if (type === 'win') {
+        // Let the first syllable land before the hand goes down.
+        play(buffer, 'wood', 0.3, 0.84);
+        play(buffer, 'deal', 0.48, 1.05);
+        play(buffer, 'pair', 0.53, 0.93);
+      } else if (type === 'peng' || type === 'gang') {
         play(buffer, 'crack', 0, 1.07);
         play(buffer, 'wood', 0.092, 0.96);
-        if (type !== 'peng') play(buffer, 'drop', 0.165, 0.88);
-        if (type === 'win') play(buffer, 'pair', 0.3, 1.2);
+        if (type === 'gang') play(buffer, 'drop', 0.165, 0.88);
       } else if (type === 'ting') {
         play(buffer, 'draw');
         play(buffer, 'drop', 0.13);
@@ -307,25 +283,18 @@
     });
   }
   function event(fx, call) {
-    if (!enabled || !context || document.hidden) return;
-    const n = serial;
-    click(fx);
-    if (call)
-      setTimeout(() => {
-        if (n === serial && context) speak(call);
-      }, 82);
+    if (call) speak(call, fx);
+    else click(fx);
   }
   function toggle() {
     enabled = !enabled;
     localStorage.setItem('yuci.audio', enabled ? 'on' : 'off');
     if (enabled) start();
-    else {
-      stopSpeech();
-    }
+    else stopSpeech();
     adjust();
     return enabled;
   }
-  window.yuSound = { start, click, level, speaker, speak, event, on: () => enabled, toggle };
+  window.yuSound = { start, click, level, stopSpeech, speak, event, on: () => enabled, toggle };
   document.addEventListener('pointerdown', start, { once: true });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {

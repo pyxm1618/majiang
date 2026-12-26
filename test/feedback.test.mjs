@@ -3,37 +3,55 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { NAMES } from '../rules.mjs';
+import { act, join, room, view } from '../engine.mjs';
+import { dealRound } from './deal-round.mjs';
 
-// Check the speech request boundary separately from listening tests on a real device.
-function audioHarness() {
-  const calls = [],
-    messages = [];
-  const voices = [
-    { name: '日本語', voiceURI: 'ja', lang: 'ja-JP' },
-    { name: '广东话', voiceURI: 'yue', lang: 'zh-HK' },
-    { name: '婷婷', voiceURI: 'cn', lang: 'zh-CN', localService: true },
-  ];
-  const prefs = new Map();
+// Exercise the same Web Audio queue used by browsers, including late downloads.
+function audioHarness({ delayed = false, failFirst = false } = {}) {
+  const calls = [], messages = [], requests = [], listeners = {}, prefs = new Map();
+  let finish;
+  const pending = new Promise(resolve => { finish = resolve; });
   const scope = {
-    document: { addEventListener() {}, hidden: false },
-    localStorage: { getItem: (k) => prefs.get(k), setItem: (k, v) => prefs.set(k, v) },
-    speechSynthesis: {
-      getVoices: () => voices,
-      speak: (line) => calls.push(line),
-      cancel: () => assert.fail('不应中断关键动作'),
+    document: { hidden: false, addEventListener(key, fn) { listeners[key] = fn; } },
+    localStorage: { getItem: k => prefs.get(k), setItem: (k, v) => prefs.set(k, v) },
+    performance: { now: () => 0 },
+    toast: message => messages.push(message),
+    async fetch(url) {
+      requests.push(url);
+      if (url === '/mandarin-v2.mp3') {
+        if (delayed) await pending;
+        if (failFirst) { failFirst = false; return { ok: false }; }
+      }
+      return { ok: true, arrayBuffer: async () => url };
     },
-    SpeechSynthesisUtterance: class {
-      constructor(text) {
-        this.text = text;
+    AudioContext: class {
+      state = 'running';
+      currentTime = 0;
+      addEventListener() {}
+      async suspend() { this.state = 'suspended'; }
+      async resume() { this.state = 'running'; }
+      async decodeAudioData(url) { return { url, duration: 90 }; }
+      createGain() {
+        return { connect() {}, gain: { setTargetAtTime(v) { this.value = v; }, setValueAtTime() {}, linearRampToValueAtTime() {} } };
+      }
+      createBufferSource() {
+        return {
+          playbackRate: { value: 1 },
+          connect(node) { this.node = node; return node; },
+          start(time, offset, duration) {
+            if (this.buffer.url === '/mandarin-v2.mp3') calls.push({ offset, duration, source: this });
+          },
+          stop() { this.stopped = true; },
+        };
       }
     },
-    toast: (message) => messages.push(message),
   };
   scope.window = scope;
   for (const source of ['tiles.js', 'actions-v4.js', 'sound.js']) {
     runInNewContext(readFileSync(new URL('../public/' + source, import.meta.url), 'utf8'), scope, { filename: source });
   }
-  return { scope, voices, calls, messages };
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  return { scope, calls, messages, requests, listeners, flush, finish };
 }
 
 test('34 张原始牌面与规则牌名对齐，筒数、竹节数和一条鸟纹逐种核对', () => {
@@ -87,86 +105,128 @@ test('过胡确认文字使用服务端给出的余下龙口，无龙口时明�
   assert.match(JCAction.passWarning([]), /本盘不能再胡/);
 });
 
-test('逐个牌名送往普通话声线，快速碰杠胡保持顺序，找不到普通话不改用日语', () => {
-  const {
-    scope: { yuSound },
-    voices,
-    calls,
-    messages,
-  } = audioHarness();
-  assert.equal(yuSound.speaker('ja').voiceURI, 'cn');
-  for (const name of NAMES) {
-    yuSound.speak(name);
-    assert.equal(calls.at(-1).text, name);
-    assert.equal(calls.at(-1).lang, 'zh-CN');
-    calls.at(-1).onend();
+test('34 张牌和 11 个动作共用一份预录音频，快速连打和重复牌也按序完整播完', async () => {
+  const { scope: { yuSound }, calls, messages, requests, finish, flush } = audioHarness({ delayed: true });
+  const lines = [...NAMES, '碰', '杠', '补杠', '暗杠', '听', '胡了', '自摸', '抢杠胡', '荒庄', '杠上开花', '开局'];
+  yuSound.start();
+  for (const name of [...lines, '一万', '一万', '九筒', '胡了']) yuSound.speak(name);
+  yuSound.speak('随便一个昵称');
+  yuSound.speak('__proto__');
+  assert.equal(calls.length, 0);
+  finish();
+  await flush();
+  for (let i = 0; i < lines.length + 4; i++) {
+    assert.equal(calls.length, i + 1);
+    assert(calls[i].duration > .12);
+    if (i > 0 && i < lines.length) assert(calls[i].offset >= calls[i-1].offset + calls[i-1].duration);
+    calls[i].source.onended();
   }
-  const start = calls.length;
-  for (const call of ['碰', '杠', '胡了']) yuSound.speak(call);
-  assert.equal(calls.length, start + 1);
-  for (const expected of ['碰！', '杠！', '胡了！']) {
-    assert.equal(calls.at(-1).text, expected);
-    calls.at(-1).onend();
-  }
-  assert(calls.at(-1).pitch > calls.at(-2).pitch);
-  voices.pop();
-  yuSound.speak('九筒');
-  assert.match(messages[0], /普通话/);
-  assert.equal(calls.length, start + 3);
+  assert.deepEqual(calls.slice(-4).map(x => x.offset), [0, 0, 17, 39].map(i => calls[i].offset));
+  assert.equal(requests.filter(x => x === '/mandarin-v2.mp3').length, 1);
+  assert.deepEqual(messages, []);
 });
 
-test('声音来自服务端公开状态，暗扣和暗杠不播牌名，昵称和日志不会触发胡牌', () => {
-  const {
-    scope: { JCAction, yuSound }, calls,
-  } = audioHarness();
+test('按钮和暗扣牌只报听的单字，暗杠只报动作，姓名和日志不能触发配音', () => {
+  const { scope: { JCAction } } = audioHarness();
   const before = {
-    phase: 'play',
-    seq: 1,
-    code: '112234',
-    game: { players: [{ meld: [], river: [], ting: false }], kongs: 0 },
+    phase: 'play', seq: 1, code: '112234',
+    game: { players: [{ meld: [], river: [], ting: false }] },
   };
   const next = structuredClone(before);
   next.seq++;
   next.log = ['某人 胡了'];
-  assert.equal(JCAction.derive(before, next), undefined);
+  const heard = () => Array.from(JCAction.announcements(before, next), e => e.call);
+  assert.deepEqual(heard(), []);
   const me = next.game.players[0];
-  me.river.push({ hidden: true, t: -1 });
-  next.game.last = { seat: 0, t: -1 };
+  me.river.push({ hidden: true, t: -1, turn: 1 });
   me.ting = true;
-  const action = JCAction.derive(before, next);
-  assert.equal(action.call, '听');
-  const buttons = JCAction.markup({ an: [], bu: [], ting: { 17: [1] } }, null, 17);
-  assert.match(buttons, /data-act="ting"[^>]*><b>听<\/b>/);
-  yuSound.speak(action.call);
-  assert.equal(calls[0].text, '听！');
+  assert.deepEqual(heard(), ['听']);
+  assert.match(JCAction.markup({ an: [], bu: [], ting: { 17: [1] } }, null, 17), /data-act="ting"[^>]*><b>听<\/b>/);
   me.ting = false;
-  assert.equal(JCAction.derive(before, next).call, null);
-  next.game.last.t = 17;
-  assert.equal(JCAction.derive(before, next).call, '九筒');
-  me.meld.push({ kind: 'an', t: -1 });
-  next.game.kongs++;
-  assert.equal(JCAction.derive(before, next).call, '暗杠');
+  me.river[0].t = 17;
+  assert.deepEqual(heard(), []);
+  me.meld.push({ kind: 'an', t: 19, turn: 2 });
+  assert.deepEqual(heard(), ['暗杠']);
 });
 
-test('首次点击时普通话音色列表尚未就绪，延迟发布后只播一次原来排队的开局', () => {
-  const { scope, calls, messages, voices } = audioHarness();
-  const original = voices.splice(0);
-  let timeout;
-  scope.setTimeout = (fn) => {
-    timeout = fn;
-    return 1;
-  };
-  scope.clearTimeout = () => {
-    timeout = null;
-  };
-  scope.yuSound.speak('开局');
+test('音量改变即时生效，静音或进入后台清空队列，回到前台不重放', async () => {
+  const { scope, calls, listeners, flush } = audioHarness();
+  const sound = scope.yuSound;
+  sound.start();
+  await flush();
+  sound.speak('一万');
+  sound.speak('九筒');
+  for (const [k, v] of [['music', 10], ['fx', 39], ['voice', 68]]) sound.level(k, v);
+  assert.equal(calls[0].source.node.gain.value, .68);
+  const late = calls[0].source.onended;
+  assert.equal(sound.toggle(), false);
+  assert(calls[0].source.stopped);
+  sound.speak('五条');
+  sound.toggle();
+  assert.deepEqual(['music','fx','voice'].map(k => sound.level(k)), [10,39,68]);
+  sound.speak('听');
+  late();
+  assert.equal(calls.length, 2);
+  scope.document.hidden = true;
+  listeners.visibilitychange();
+  assert(calls[1].source.stopped);
+  sound.speak('胡了');
+  scope.document.hidden = false;
+  listeners.visibilitychange();
+  await flush();
+  assert.equal(calls.length, 2);
+  sound.speak('碰');
+  sound.level('voice', 0);
+  assert(calls[2].source.stopped);
+  sound.speak('杠');
+  assert.equal(calls.length, 3);
+});
+
+test('加载失败有提示，下次操作能恢复且不补播积压的旧牌', async () => {
+  const { scope: { yuSound }, calls, messages, flush } = audioHarness({ failFirst: true });
+  yuSound.start();
+  yuSound.speak('一万');
+  await flush();
   assert.equal(calls.length, 0);
-  assert.equal(messages.length, 0);
-  assert.equal(typeof timeout, 'function');
-  voices.push(...original);
-  timeout();
+  assert.match(messages[0], /报牌/);
+  yuSound.start();
+  yuSound.speak('西风');
+  await flush();
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].lang, 'zh-CN');
-  assert.equal(calls[0].text, '开局。');
-  assert.equal(messages.length, 0);
+  calls[0].source.onended();
+  assert.equal(calls.length, 1);
+});
+
+test('四家收到合并更新仍按实际顺序报牌、碰、再出牌和荒庄，不在重连或新一局重播', () => {
+  const { scope: { JCAction } } = audioHarness();
+  const r = room('521010', '甲');
+  for (const n of ['乙', '丙', '丁']) join(r, n);
+  r.seats.forEach(s => s.ready = true);
+  dealRound(r, 0, () => 0, 3);
+  const g = r.game;
+  g.players.forEach(p => { p.hand = []; });
+  g.players[3].hand = [17];
+  g.drawn = 17;
+  g.turnActions = { discards: [17], ting: {}, hu: false, an: [], bu: [] };
+  g.players[0].hand = [17, 17, 21];
+  g.wall = g.wall.slice(0, 14);
+  const views = () => [0,1,2,3].map(i => structuredClone(view(r, i)));
+  const before = views();
+  function move(seat, type, tile) {
+    act(r, seat, { type, tile, turn: r.turnSeq });
+    r.seq++;
+  }
+  move(3, 'discard', 17);
+  const mid = views();
+  move(0, 'peng');
+  move(0, 'discard', 21);
+  const after = views();
+  const lines = (a,b) => Array.from(JCAction.announcements(a,b), e => e.call);
+  for (const i of [0,1,2,3]) {
+    assert.deepEqual(lines(before[i], after[i]), ['九筒', '碰', '四条', '荒庄']);
+    assert.deepEqual(lines(mid[i], after[i]), ['碰', '四条', '荒庄']);
+    assert.deepEqual(lines(null, after[i]), []);
+    assert.deepEqual(lines(after[i], after[i]), []);
+    assert.deepEqual(lines(before[i], {...after[i], round:2}), []);
+  }
 });
