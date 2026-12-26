@@ -1,0 +1,7 @@
+.rooms/
+dist/
+node_modules/
+__pycache__/
+*.zip
+.DS_Store
+
