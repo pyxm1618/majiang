@@ -39,6 +39,8 @@ export async function handleApi(req, store) {
       if (b.practice || b.bot || b.bots || b.auto) return json({ error: '仅支持四位真人入座' }, 409);
       if (b.avatar !== undefined && (!Number.isInteger(b.avatar) || b.avatar < 0 || b.avatar > 3))
         return json({ error: '人物不存在' }, 400);
+      if (b.guestId !== undefined && (typeof b.guestId !== 'string' || !/^Q[0-9A-F]{10}$/.test(b.guestId)))
+        return json({ error: '访客编号无效' }, 400);
       if (
         b.password !== undefined &&
         (typeof b.password !== 'string' ||
@@ -58,6 +60,7 @@ export async function handleApi(req, store) {
         const code = String(100000 + randomBelow(900000)),
           r = op === 'practice' ? createPractice(code, b.name, now) : room(code, b.name, b.cfg || {}, now);
         if (lock) r.lock = lock;
+        if (b.guestId) r.seats[0].guestId = b.guestId;
         if (b.avatar !== undefined) r.seats[0].avatar = b.avatar;
         if (await store.insert(r)) return json({ token: r.seats[0].token, state: view(r, 0) }, 201);
       }
@@ -76,7 +79,10 @@ export async function handleApi(req, store) {
         if (!(await acceptsKey(r.lock, b.password)))
           return json({ error: b.password ? '房间密码不正确' : '此房间已加密，请输入密码' }, 403);
         migrateRoom(r, now);
+        if (b.guestId && r.seats.some(p => p?.guestId === b.guestId))
+          return json({ error: '该访客已入座，请返回原牌桌' }, 409);
         const i = join(r, b.name);
+        if (b.guestId) r.seats[i].guestId = b.guestId;
         if (b.avatar !== undefined) r.seats[i].avatar = b.avatar;
         r.seq++;
         r.updated = now;
@@ -88,7 +94,7 @@ export async function handleApi(req, store) {
       if (!Number.isInteger(i) || i < 0) return json({ error: '本机没有这个座位的凭证' }, 403);
       let changed = migrateRoom(r, now);
       const between = r.phase === 'result' && r.game.continueAt != null;
-      if (get && between && now >= r.game.continueAt) {
+      if (get && between && !r.endVote && now >= r.game.continueAt) {
         start(r, now);
         changed = true;
       }
@@ -96,7 +102,7 @@ export async function handleApi(req, store) {
       if (op === 'act') {
         if (between && ['start', 'ready', 'rematch', 'restart'].includes(b.type))
           return json({ error: '本圈自动接续，请等下一盘掷骰' }, 409);
-        if(r.phase==='play'&&r.game.playAt>now&&!['leave','avatar'].includes(b.type)){
+        if(r.phase==='play'&&r.game.playAt>now&&!['leave','avatar','requestEnd','voteEnd'].includes(b.type)){
          return json({error:'请等起牌结束'},409);
         }
         if (b.type === 'start') r.seats[i].ready = true;

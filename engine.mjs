@@ -173,6 +173,7 @@ function previousHand(r) {
 }
 
 export function start(r, now = stamp(), rand = randomBelow) {
+  if (r.endVote) fail('请先处理结算申请');
   if (r.phase !== 'lobby' && r.phase !== 'result') fail('牌桌状态已变化');
   const continuing = r.phase === 'result' && r.game.continueAt != null && now >= r.game.continueAt;
   if (r.seats.length !== 4 || r.seats.some((x) => !x || (!continuing && !x.ready))) fail('四位牌友都准备后才能开局');
@@ -214,6 +215,7 @@ export function start(r, now = stamp(), rand = randomBelow) {
 // Only the acting seat may trigger a roll. Values come from the server,
 // never the request. Until the second throw the complete deck stays in the wall.
 export function rollDice(r, i, turn, now = stamp(), rand = randomBelow) {
+  if (r.endVote) fail('请先处理结算申请');
   if (r.phase !== 'roll' || turn !== r.turnSeq) fail('骰子已交给下一位');
   const g = r.game;
   if (i !== g.turn) fail('还没轮到你掷骰子');
@@ -423,6 +425,7 @@ function resolve(r, now) {
   offerClaim(r, q.from, q.t, q.rob, q.pending || [], now);
 }
 export function act(r, i, b, now = stamp()) {
+  if (r.endVote) fail('请先处理结算申请');
   if (!r.seats[i]?.token && !(r.practice && i > 0 && r.seats[i]?.bot)) fail('未入座');
   if (r.phase !== 'play') fail('对局尚未开始');
   const g = r.game,
@@ -491,9 +494,10 @@ function matchChanges({ matchId, scores, base }) {
 
 function scoreboard(r, i) {
   const g = r.game;
-  const names = g.result?.players ?? r.seats.map(s => s.name);
-  const avatars = g.result?.avatars ?? r.seats.map((s, seat) => s?.avatar ?? seat);
-  const current = matchRow(r, g.result?.after ?? r.seats.map(s => s.score));
+  const receipt = g.agreement ?? g.result;
+  const names = receipt?.players ?? r.seats.map(s => s.name);
+  const avatars = receipt?.avatars ?? r.seats.map((s, seat) => s?.avatar ?? seat);
+  const current = matchRow(r, receipt?.after ?? r.seats.map(s => s.score));
   const rows = (r.history ?? []).map(matchChanges);
   // Pre-scoreboard saves can have a final receipt but no archived entry.
   if (g.matchFinal && rows.at(-1)?.matchId !== r.matchId) rows.push(matchChanges(current));
@@ -510,7 +514,7 @@ function scoreboard(r, i) {
 // everyone changes wind AND opposite player. Keep seat 0 as the practice human.
 function shuffleSeats(r) {
   const choices = [[1, 3, 0, 2], [2, 0, 3, 1], [2, 3, 1, 0], [3, 2, 0, 1]];
-  const previous = r.game.dealer;
+  const previous = r.game.dealer ?? r.host;
   const eligible = choices.filter(winds => (previous + winds[0]) % 4 !== r.openingDealer);
   const winds = eligible[randomBelow(eligible.length)];
   const byWind = winds.map(wind => (previous + wind) % 4);
@@ -544,16 +548,56 @@ function restartMatch(r, now) {
 // Apply this in the same versioned write as the final ready vote. The
 // initial lobby still needs the host to start the first hand explicitly.
 export function advanceIfReady(r, now) {
-  if (r.phase !== 'result' || r.game.continueAt != null || !r.seats.every((p) => p?.ready)) return;
+  if (r.endVote || r.phase !== 'result' || r.game.continueAt != null || !r.seats.every((p) => p?.ready)) return;
   if (r.game.matchFinal) restartMatch(r, now);
   else start(r, now);
+}
+
+// Keep the hand intact while deciding. Only the authenticated seat can vote.
+// Stop the current match without settling a second hand or revealing its tiles.
+function decideEnd(r, i, b) {
+  const g = r.game;
+  if (!g || r.practice || g.matchFinal || !r.seats.every(Boolean)) fail('本桌不能申请结算');
+  if (b.turn !== r.turnSeq) fail('申请已更新，请重试');
+  const vote = r.endVote;
+  if (b.type === 'requestEnd') {
+    if (vote) fail('已有结算申请');
+    r.endVote = { by: i, yes: [i] };
+    st(r);
+    return;
+  }
+  if (!vote || typeof b.on !== 'boolean') fail('结算表决无效');
+  if (!b.on) {
+    r.endVote = null;
+    st(r);
+    return;
+  }
+  if (vote.yes.includes(i)) fail('你已经同意');
+  vote.yes.push(i);
+  if (vote.yes.length < 4) return;
+  r.endVote = null;
+  g.agreement = {
+    players: r.seats.map(s => s.name),
+    avatars: r.seats.map((s, seat) => s.avatar ?? seat),
+    after: r.seats.map(s => s.score),
+    hands: r.round - (g.result ? 0 : 1),
+  };
+  g.matchFinal = true;
+  g.continueAt = null;
+  r.phase = 'result';
+  r.history ??= [];
+  r.history.push(matchRow(r, g.agreement.after));
+  for (const p of r.seats) p.ready = false;
+  st(r);
 }
 
 export function updateRoom(r, i, b, now = stamp()) {
   const s = r.seats[i];
   if (!s || s.bot) fail('身份无效');
-  const scoped = ['start', 'ready', 'rematch', 'restart', 'leave'];
+  const scoped = ['start', 'ready', 'rematch', 'restart', 'leave', 'requestEnd', 'voteEnd'];
   if (scoped.includes(b.type) && (b.matchId !== r.matchId || b.round !== r.round)) fail('房间已更新，请刷新后重试');
+  if (b.type === 'requestEnd' || b.type === 'voteEnd') return decideEnd(r, i, b);
+  if (r.endVote) fail('请先处理结算申请');
   if (['ready', 'rematch'].includes(b.type) && b.on !== undefined && typeof b.on !== 'boolean') fail('准备状态无效');
   switch (b.type) {
     case 'avatar':
@@ -592,7 +636,7 @@ export function updateRoom(r, i, b, now = stamp()) {
         r.phase = 'closed';
         break;
       }
-      if (r.phase === 'result' && !r.game?.matchFinal && !r.game?.circleEnd) fail('本桌尚有后续对局');
+      if (r.phase === 'result' && !r.game?.matchFinal && r.seats.every(Boolean)) fail('请先申请结算');
       if (r.phase === 'play' || r.phase === 'roll') fail('本局请留座，返回原房间可继续');
       r.seats[i] = null;
       if (i === r.host) {
@@ -637,6 +681,7 @@ export function view(r, i) {
       (s, z) =>
         s && {
           name: s.name,
+          ...(s.guestId ? { guestId: s.guestId } : {}),
           avatar: s.avatar ?? z,
           ...(r.practice && s.bot ? { bot: true } : {}),
           score: s.score,
@@ -650,6 +695,7 @@ export function view(r, i) {
     migrationNote: r.migrationNote || '',
     matchId: r.matchId,
     matchFinal: !!g?.matchFinal,
+    ...(r.endVote ? { endVote: { by: r.endVote.by, yes: [...r.endVote.yes] } } : {}),
     code: r.code,
     seat: i,
     host: r.host,
@@ -662,6 +708,12 @@ export function view(r, i) {
     log: r.log,
   };
   if (!g) return base;
+  if (g.agreement) {
+    return { ...base, game: {
+      agreement: true, dealer: g.dealer, result: g.agreement,
+      scoreboard: scoreboard(r, i), previous: g.result ? previousHand(r) : g.previous,
+    } };
+  }
   const q = g.claims,
     end = r.phase === 'result',
     canPassWin = q ? !q.replies[i] && q.opts[i]?.includes('hu') : g.turn === i && g.turnActions?.hu;

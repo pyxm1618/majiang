@@ -220,7 +220,7 @@ export function win(hand, tile, melds = []) {
     if (shape === '单钓') rows.push(closed ? 'honorClosedWait' : 'honorWait');
     else rows.push(closed ? 'honorClosedPung' : 'honorPung');
   }
-  return { rows, shape, factors, waits: waiting, dragon };
+  return { rows, shape, factors, waits: waiting, dragon, melds };
 }
 
 export function tingOptions(full, melds = []) {
@@ -238,12 +238,13 @@ export function tingOptions(full, melds = []) {
 }
 
 const validSeat = (seat) => Number.isInteger(seat) && seat >= 0 && seat < 4;
-export function classicPayment(row, { winner, dealer, from, fromTing, rob = false }) {
+export function classicPayment(row, { winner, dealer, from, fromTing, rob = false, melds = [] }) {
   if (!Object.hasOwn(SCOREBOOK, row)) throw Error('未知计分牌型');
   if (!validSeat(winner) || !validSeat(dealer)) throw Error('赢家或庄家座位无效');
   if (from !== null && (!validSeat(from) || from === winner)) throw Error('点炮座位无效');
   if (from !== null && typeof fromTing !== 'boolean') throw Error('点炮者上架状态不明');
   if (typeof rob !== 'boolean' || (rob && from === null)) throw Error('抢杠来源无效');
+  if (!validMelds(melds)) throw Error('胡家副露无效');
   const [, name, open, banker, packOpen, packBanker, draw, drawBanker] = SCOREBOOK[row];
   const isDealer = winner === dealer,
     tsumo = from === null,
@@ -260,12 +261,18 @@ export function classicPayment(row, { winner, dealer, from, fromTing, rob = fals
       : tsumo
         ? draw
         : open;
-  if (pack) delta[from] = -payment;
+  // The printed columns already include the self-draw multiplier. Only the
+  // winner's completed kongs add points, once per payer even on a self-draw.
+  const exposed = melds.filter(m => m.kind === 'ming' || m.kind === 'bu').length;
+  const concealed = melds.filter(m => m.kind === 'an').length;
+  const perSeat = exposed + 2 * concealed;
+  if (pack) delta[from] = -(payment + 3 * perSeat);
   else {
     let idle = 0;
     for (let i = 0; i < 4; i++) {
       if (i === winner) continue;
-      delta[i] = -(isDealer ? payment : payment[i === dealer ? 2 : idle++]);
+      const base = isDealer ? payment : payment[i === dealer ? 2 : idle++];
+      delta[i] = -(base + perSeat);
     }
   }
   delta[winner] = -delta.reduce((a, b) => a + b, 0);
@@ -291,13 +298,14 @@ export function classicPayment(row, { winner, dealer, from, fromTing, rob = fals
     ],
     delta,
     pack,
+    ...(perSeat ? { kong: { exposed, concealed, perSeat, baseTotal: delta[winner] - 3 * perSeat } } : {}),
   };
 }
 
 export function settle({ value, ...context }) {
   if (!value?.rows?.length) throw Error('缺少计分牌型');
   return value.rows
-    .map((row) => classicPayment(row, context))
+    .map((row) => classicPayment(row, { ...context, melds: value.melds ?? context.melds }))
     .sort((a, b) => b.delta[context.winner] - a.delta[context.winner])[0];
 }
 export function reserve(k) {

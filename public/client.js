@@ -37,6 +37,18 @@ function storedSeat(code) {
 }
 const soloEntry = new URL(location.href).searchParams.has('solo');
 let cred = soloEntry ? null : storedSeat(roomCode);
+// This public display ID never authorizes access to a seat.
+const visitorKey = 'yu.visitor.v1';
+let guestId = localStorage.getItem(visitorKey);
+if (!/^Q[0-9A-F]{10}$/.test(guestId)) {
+  const bytes = crypto.getRandomValues(new Uint8Array(5));
+  guestId = 'Q' + Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+  localStorage.setItem(visitorKey, guestId);
+}
+function visitorCard() {
+  const avatar = state?.seats[state.seat]?.avatar ?? chosenAvatar();
+  return `<div class="visitor-id"><span class="portrait p${avatar}"></span><span>访客 ID　${guestId}</span></div>`;
+}
 function toast(s) {
   const box = $('#toast');
   box.textContent = s;
@@ -51,8 +63,10 @@ function modal(html) {
   panel.scrollTop = 0;
 }
 function closeSheet() {
+  if (state?.endVote) return;
   sheet.close();
 }
+sheet.oncancel = (e) => { if (state?.endVote) e.preventDefault(); };
 $('.x').onclick = closeSheet;
 sheet.onclick = (e) => {
   if (e.target === sheet) closeSheet();
@@ -116,7 +130,7 @@ function lobby() {
  <div><button data-k="catalog">${icon('tiles')}牌面图鉴</button><button data-k="rules">${icon('rules')}点数表</button></div></footer>`;
 }
 function solo() {
-  modal(`<h2>单人试打</h2><form id="entry">
+  modal(`<h2>单人试打</h2>${visitorCard()}<form id="entry">
  <label class="field">你的昵称<input id="nick" maxlength="12" autocomplete="nickname" value="${E(localStorage.getItem(nameKey))}" placeholder="输入昵称"></label>
  <p>你坐一席，另外三席由电脑陪练。按榆次规则随机发牌，可随时离开。好友房仍只限四位真人。</p>
  <button class="gold" type="submit">开始试打</button></form>`);
@@ -130,7 +144,7 @@ function solo() {
 }
 function form(mode) {
   const create = mode === 'create';
-  modal(`<h2>${create ? '创建房间' : '加入房间'}</h2>
+  modal(`<h2>${create ? '创建房间' : '加入房间'}</h2>${visitorCard()}
  <form id="entry">
  <label class="field">你的昵称<input id="nick" maxlength="12" autocomplete="nickname" value="${E(localStorage.getItem(nameKey))}" placeholder="输入昵称"></label>
  ${create ? '' : `<label class="field">六位房号<input id="code" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="输入好友分享的房号" value="${/^\d{6}$/.test(roomCode) ? roomCode : ''}"></label>`}
@@ -164,6 +178,7 @@ function catalog() {
 }
 async function scores(highlight = false) {
   const { scoreSheet } = await import('/score-sheet.js');
+  if (state?.endVote || state?.game?.agreement) return;
   modal(scoreSheet());
   const result = highlight && (state?.game?.result || state?.game?.previous?.result);
   const controls = document.createElement('div');
@@ -189,7 +204,8 @@ async function scores(highlight = false) {
 function rulesInfo() {
   modal(`<h2>开门与玩法</h2>
  <h3>定庄和开门</h3><p>新房第一场从房主起逆时针各掷两骰，点大坐庄，同点先掷者优先，12 点立即定庄。原桌新一场随机打散座次，人人换风、换对家，新东家直接坐庄，不重复上场首庄。续盘、续圈不换座。定庄后另掷两次开门。庄家坐东，拿 14 张先打，其余各拿 13 张。出牌逆时针依次为东、南、西、北。庄家胡就连庄，任一闲家胡都由本局南家接庄。荒庄无杠连庄，有杠由南家接庄。</p>
- <p>四家依次坐庄，第四家下庄才算一圈。连庄不推进庄位。圈内每盘记分，在原桌亮牌 6 秒后接着掷骰，不用重新准备。点数表里能回看上一盘。圈末可以离开，也可以等四人准备好，带着当前积分进入下一圈。有人清零则本场结束，新场每人 50 点。</p>
+ <p>四家依次坐庄，第四家下庄才算一圈。连庄不推进庄位。圈内每盘记分，在原桌亮牌 6 秒后接着掷骰。点数表里能回看上一盘。圈末四人准备后带分进入下一圈。有人清零则本场结束，新场每人 50 点。</p>
+ <p>好友场中途退出，请点左上角房号申请结算。其余三人都同意才结束本场，未打完的牌不计分。有人拒绝或申请人撤回，原局继续。结算后可退出，四人都愿意继续才开新场。</p>
  <p>每家 17 墩，每墩两张。先由庄家点「掷骰子」，从庄家算一，逆时针数到谁，谁点第二次。掷出 5 或 9 时仍由庄家点第二次。首掷 5、9 回到东，2、6、10 对应南，3、7、11 对应西，4、8、12 对应北。</p>
  <p>两掷合计，从第二掷那家右手边向左数过相应墩数，沿牌墙顺时针取牌。庄从下一墩起牌。四人轮流各取两墩，共三轮。庄跳拿两张上层，闲家依次各取一张。</p>
  <h3>上架、胡牌和留墩</h3>
@@ -198,19 +214,20 @@ function rulesInfo() {
  <p>过胡后本盘不能再胡。唯一例外是过了非龙，原来另有一条龙听口，此后只能胡龙。例如一二三、五六、七八九万，过七万后只胡四万。过碰后再摸牌前不能碰同一张。无杠或一杠留七墩，之后每杠多留一墩，尾部单张另留。</p>
  <h3>按点数表结算</h3>
  <p>缺一色的小项是门清、断幺、单口边坎吊。零项烂胡，一项好胡，两项或三项按表。过牌等龙不会多算单口。凑一色为一种数字花色加字牌。风一色单钓将按风吊，对倒按风碰。多种成牌取应收高的一行。</p>
- <p>已上架点炮三家分付。未上架点炮或被抢补杠，由一人包付，闲家胡用大包，庄家胡用包庄。自摸直接查自摸栏。上架后不能杠，没有杠上开花，不另加杠分。每人 50 点，支付以余额为限，有人清零本场结束。</p>
+ <p>已上架点炮三家分付。未上架点炮或被抢补杠，由一人包付，闲家胡用大包，庄家胡用包庄。自摸直接查自摸栏。每人 50 点，支付以余额为限，有人清零本场结束。</p>
+ <p>杠随胡走。只有胡家的杠计分，明杠和补成的杠每家加 1 点，暗杠每家加 2 点。包付者承担三份。自摸不翻杠分，荒庄不算杠分。上架后不能杠，没有杠上开花。</p>
  <p>真人出牌、应牌不限时。点手牌只选中，再点「出牌」或「报听」确认。原浏览器打开原链接可回座，房间 12 小时无操作过期。</p>
  <button class="glass" data-k="scoresheet">返回点数表</button>`);
 }
 function chosenAvatar() {
   const id = localStorage.getItem('yu.avatar');
-  return id !== null && /^[0-3]$/.test(id) ? +id : undefined;
+  return id !== null && /^[0-3]$/.test(id) ? +id : parseInt(guestId.slice(-1), 16) % 4;
 }
 function settings() {
   const avatar = state?.seats[state.seat]?.avatar ?? chosenAvatar() ?? 0;
   const large = localStorage.getItem('yu.tiles') === 'large',
     night = localStorage.getItem('yu.skin') === 'night';
-  modal(`<h2>牌桌设置</h2>
+  modal(`<h2>牌桌设置</h2>${visitorCard()}
  <div class="setting-row"><b>手牌大小</b><div class="toggle-pair" aria-label="手牌大小">
  <button data-k="scale" data-value="standard" aria-pressed="${!large}">标准</button><button data-k="scale" data-value="large" aria-pressed="${large}">大号</button></div></div>
  <div class="setting-block"><b>选择人物</b><div class="avatars">${['锦娘', '云舟', '映月', '松风'].map((name, i) => `<button data-k="character" data-value="${i}" aria-pressed="${i === avatar}"><span class="portrait p${i}"></span><small>${name}</small></button>`).join('')}</div></div>
@@ -227,6 +244,8 @@ async function preference(k, el) {
       if (state?.seats[state.seat]?.avatar !== +value) return;
     }
     localStorage.setItem('yu.avatar', value);
+    const face = panel.querySelector('.visitor-id .portrait');
+    if (face) face.className = 'portrait p' + value;
   } else {
     localStorage.setItem(k === 'skin' ? 'yu.skin' : 'yu.tiles', value);
     window.JCTable.refresh();
@@ -323,7 +342,7 @@ function play() {
     app.className = 'tablepage';
     app.innerHTML = `<section class="stage3">
   <canvas id="world"></canvas>
-  ${s.practice ? '<button class="table-info" data-k="quit"><b>单人试打</b><small>退出试打</small></button>' : `<button class="table-info" data-k="share"><b>雀神之神</b><small>房号 ${s.code}</small></button>`}${toolsBar()}
+  ${s.practice ? '<button class="table-info" data-k="quit"><b>单人试打</b><small>退出试打</small></button>' : `<button class="table-info" data-k="table-menu"><b>房号 ${s.code}</b><small>邀请 · 申请结算</small></button>`}${toolsBar()}
   <div class="players"></div><div class="hand-hit"></div><div class="decisions"></div>
   </section>`;
   }
@@ -353,7 +372,7 @@ function play() {
 }
 function result() {
   const s = state;
-  const key = [s.code, s.matchId, s.round].join('-');
+  const key = [s.code, s.matchId, s.round, !!s.game.agreement].join('-');
   if (app.querySelector('.results')?.dataset.round !== key) {
     const skin = localStorage.getItem('yu.skin') === 'night' ? ' night' : '';
     const cycle = s.game.circle;
@@ -361,7 +380,10 @@ function result() {
       ? (s.matchFinal ? '本场结束 · ' + s.round : '第 ' + cycle.number + ' 圈结算 · ' + (s.round - cycle.firstRound + 1)) + ' 盘'
       : '第 ' + s.round + ' 盘';
     app.className = 'resultpage' + skin;
-    app.innerHTML = `<article class="results" data-round="${key}">
+    app.innerHTML = s.game.agreement ? `<article class="results agreed" data-round="${key}">
+      ${window.JCResult.scoreBoard(s.game.scoreboard, '本场结算')}
+      <section class="next-panel" aria-label="结算后选择"></section>
+    </article>` : `<article class="results" data-round="${key}">
       <div class="result-top">
         <div><img src="/mark.svg" alt=""><span>雀神之神</span><b>${heading}</b></div>
         <nav aria-label="结算核对">
@@ -399,6 +421,7 @@ function clock() {
 setInterval(clock, 400);
 async function api(op, b) {
   if (op === 'act' && state) b = { matchId: state.matchId, round: state.round, ...b };
+  if (['create', 'join', 'practice'].includes(op)) b = { ...b, guestId };
   const get = op === 'state';
   const url =
     '/api/' +
@@ -453,7 +476,13 @@ function accept(v, fresh = false) {
     history.replaceState(null, '', u);
   }
   if (fresh || (before?.phase === 'result' && state.phase !== 'result')) closeSheet();
+  if (state.endVote || state.game?.agreement) $('#toast').classList.remove('show');
+  if (before?.endVote && !state.endVote) {
+    closeSheet();
+    if (!state.matchFinal) toast('申请已结束，原局继续');
+  }
   render();
+  if (state.endVote) showEndVote();
   const board = sheet.open && panel.querySelector('.board-scroll');
   if (board && state.game?.scoreboard && JSON.stringify(before?.game?.scoreboard) !== JSON.stringify(state.game.scoreboard)) {
     const top = board.scrollTop;
@@ -461,7 +490,7 @@ function accept(v, fresh = false) {
     panel.querySelector('.board-scroll').scrollTop = top;
   }
   if (fresh && state.practice) yuSound.speak('开局');
-  else window.JCAction.observe(before, state);
+  else if (!state.game?.agreement) window.JCAction.observe(before, state);
 }
 async function transact(op, b, fresh = false) {
   if (busy) return;
@@ -510,7 +539,7 @@ async function poll() {
     }
   } finally {
     polling = false;
-    const pause = state?.game?.continueAt;
+    const pause = state?.endVote ? null : state?.game?.continueAt;
     const delay = pause != null ? Math.max(100, Math.min(950, pause - Date.now() - serverOffset)) : 850;
     queue(document.hidden ? 4500 : reconnecting ? 1300 : ['play', 'roll'].includes(state?.phase) ? 330 : delay);
   }
@@ -531,6 +560,24 @@ function reset() {
   closeSheet();
   lobby();
 }
+function tableMenu() {
+  const people = state.seats.map((p, i) => `<li>${portrait(i)}<b>${E(p.name)}</b><span>${p.guestId ? 'ID ' + E(p.guestId) : ''}</span></li>`).join('');
+  modal(`<h2>房号 ${state.code}</h2><ul class="room-people">${people}</ul>
+    <div class="doors"><button class="glass" data-k="share">邀请好友</button>
+    <button class="gold" data-k="ask-end">申请结算</button></div>`);
+}
+function showEndVote() {
+  const { by, yes } = state.endVote;
+  const voted = yes.includes(state.seat);
+  const people = state.seats.map((p, i) =>
+    `<li>${portrait(i)}<b>${E(p.name)}</b><span class="${yes.includes(i) ? 'in' : ''}">${i === by ? '发起人 · 已同意' : yes.includes(i) ? '已同意' : '待表决'}</span></li>`,
+  ).join('');
+  modal(`<section class="end-vote"><h2>申请结算</h2>
+    <p>四人同意后结算，未打完的这盘不计分。</p>
+    <ul class="room-people">${people}</ul>
+    <div class="doors"><button class="glass" data-k="vote-no" data-turn="${state.turnSeq}">${by === state.seat ? '撤回申请' : voted ? '撤回同意' : '不同意'}</button>
+    ${voted ? '' : `<button class="gold" data-k="vote-yes" data-turn="${state.turnSeq}">同意结算</button>`}</div></section>`);
+}
 async function share() {
   const u = new URL(location.href);
   u.search = '';
@@ -550,7 +597,7 @@ async function share() {
     } catch {
       toast('未能获取局域网地址，可复制房号');
     }
-    if (state?.code !== current) return;
+    if (state?.code !== current || state.endVote || state.game?.agreement) return;
   }
   const text = '雀神之神 · 榆次麻将，房号 ' + state.code + '\n' + u.href;
   modal(`<h2>房号 ${state.code}</h2>${local ? '<p>当前是本机地址，朋友无法直接打开。请让朋友使用启动窗口里的局域网地址，再输入上面的房号。</p>' : `<p>${u.protocol === 'http:' ? '请连接同一局域网。' : ''}朋友打开链接后，输入昵称即可入座。</p><input readonly class="shareurl" value="${E(u.href)}">`}
@@ -649,6 +696,21 @@ document.addEventListener('click', async (e) => {
       return;
     case 'share':
       share();
+      return;
+    case 'table-menu':
+      tableMenu();
+      return;
+    case 'ask-end':
+      modal(`<h2>申请提前结算？</h2><p>另外三人都同意后，本场按已打完的牌结算。结算后可退出或继续开新场。</p>
+        <div class="doors"><button class="glass" data-k="back">取消</button>
+        <button class="gold" data-k="request-end" data-turn="${state.turnSeq}">发起申请</button></div>`);
+      return;
+    case 'request-end':
+      await transact('act', { code: state.code, type: 'requestEnd', turn: +el.dataset.turn });
+      return;
+    case 'vote-no':
+    case 'vote-yes':
+      await transact('act', { code: state.code, type: 'voteEnd', on: k === 'vote-yes', turn: +el.dataset.turn });
       return;
     case 'back':
       closeSheet();
