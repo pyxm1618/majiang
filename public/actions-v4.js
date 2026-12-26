@@ -90,9 +90,6 @@
       return;
     }
     yuSound.event(event.kind, event.call);
-    if (event.kind === 'win') {
-      document.querySelector('.winnerart')?.classList.add('victory');
-    }
     if (s.phase !== 'play' || event.kind === 'wood') return;
     const flash = document.createElement('div');
     flash.className = 'callout ' + event.kind;
@@ -112,7 +109,7 @@
     const { result: w, ruling, dealer, kongs, players } = s.game;
     if (!ruling) return w.note;
     const wind = (seat) => '东南西北'[(seat - dealer + 4) % 4] + '家';
-    const next = ruling.nextDealer === null ? '' : ruling.nextDealer === dealer ? '东家连庄。' : '本局南家接庄。';
+    const next = ruling.nextDealer === null ? '' : s.game.circleEnd ? '下一圈由南家接庄。' : ruling.nextDealer === dealer ? '东家连庄。' : '南家接庄。';
     if (w.winner === null) return '荒庄，本局不计分。' + (kongs ? '有杠，' : '无杠，') + next;
     const rob = w.rob ?? w.title.endsWith('抢杠胡');
     const payer = w.source === null ? '' : wind(w.source);

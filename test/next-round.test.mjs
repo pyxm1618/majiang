@@ -14,6 +14,8 @@ function finished({ final = false, practice = false } = {}) {
   }
   dealRound(r, Date.now() - 60000, () => 0);
   const g = r.game;
+  // Readiness is requested when the fourth dealer loses, or a balance reaches zero.
+  g.circle.position = 4;
   if (final) [1, 199, 100, 100].forEach((score, i) => (r.seats[i].score = score));
   g.turn = 2;
   Object.assign(g.players[2], {

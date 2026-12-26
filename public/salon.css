@@ -19,7 +19,6 @@
 .sheet-tools button{padding:4px 1.25em;color:#fff4da;background:#762b22;font-weight:600;border:1px solid #9b5c3f;border-radius:8px 3px;font-size:14px}
 .point-table .picked th[scope=row],.point-table .picked td{background:#ffdf97}
 .point-table .picked td.paying{color:#fffde7;background:#9e2e22}
-.explain-row{color:#ffe6a1;padding:3px 10px;border:1px solid #c49155;background:#39263b;border-radius:4px;cursor:pointer}
 .setting-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:1.1em 0}
 .setting-row b,.setting-block b{font-size:16px}
 .toggle-pair{display:flex;background:#111225;box-shadow:inset 0 0 0 1px #88735466;border-radius:7px;overflow:hidden}
@@ -49,7 +48,6 @@
  .cast-note{padding-inline:16px;max-width:91vw}
  .cast-note b{font-size:17px}
  .stage3 .opbadge .dealer-seal{font-size:14px;left:-17%;top:-4%}
- .stage3 nav .tool[data-k=expand]{display:none}
  .stage3 nav{gap:5px}
  .stage3 .tool{width:clamp(29px,8.5vw,46px)}
  .stage3 .rel2{left:50%;transform:translateX(-50%)}
@@ -62,7 +60,7 @@
  .stage3 .rel2{right:23.5%}
  .stage3 .tool{width:clamp(30px,min(4vw,5.6vh),58px)}
 }
-@media(max-width:600px) and (orientation:portrait){.foyer .tool[data-k=expand],.waiting .tool[data-k=expand]{display:none}.waiting nav{gap:5px}.waiting .tool{width:9vw}.waiting .roomcode{padding-inline:.7em}}
+@media(max-width:600px) and (orientation:portrait){.waiting nav{gap:5px}.waiting .tool{width:9vw}.waiting .roomcode{padding-inline:.7em}}
 @media (min-aspect-ratio:8/9){
  .stage3.large-hand .signal{top:11%;bottom:auto;right:2%}
  .stage3 .rel2{right:21.5%}

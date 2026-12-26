@@ -1,6 +1,6 @@
 import { protectRoom, acceptsKey } from './room-key.mjs';
 import { createPractice, advancePractice } from './practice.mjs';
-import { room, join, updateRoom, advanceIfReady, view, migrateRoom } from './engine.mjs';
+import { room, join, start, updateRoom, advanceIfReady, view, migrateRoom } from './engine.mjs';
 import { randomBelow } from './rules.mjs';
 export const TTL = 12 * 3600 * 1000;
 export async function handleApi(req, store) {
@@ -87,8 +87,15 @@ export async function handleApi(req, store) {
       const i = t && r.seats.findIndex((p) => p && !p.bot && p.token === t);
       if (!Number.isInteger(i) || i < 0) return json({ error: '本机没有这个座位的凭证' }, 403);
       let changed = migrateRoom(r, now);
+      const between = r.phase === 'result' && r.game.continueAt != null;
+      if (get && between && now >= r.game.continueAt) {
+        start(r, now);
+        changed = true;
+      }
       if (get && r.practice && advancePractice(r, now)) changed = true;
       if (op === 'act') {
+        if (between && ['start', 'ready', 'rematch', 'restart'].includes(b.type))
+          return json({ error: '本圈自动接续，请等下一盘掷骰' }, 409);
         if(r.phase==='play'&&r.game.playAt>now&&!['leave','avatar'].includes(b.type)){
          return json({error:'请等起牌结束'},409);
         }
@@ -104,7 +111,7 @@ export async function handleApi(req, store) {
       }
       if (get && !changed && String(r.seq) === u.searchParams.get('since')) {
         if (
-          !r.practice &&
+          !r.practice && !between &&
           retry === 0 &&
           u.searchParams.get('wait') === '1' &&
           store.waitForChange &&

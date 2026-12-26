@@ -11,7 +11,7 @@ import {
 } from './public/wall.js';
 import { OPENING_CHIPS, settleLedger } from './ledger.mjs';
 
-import { NAMES, randomBelow, tileWall, counts, win, tingOptions, settle, reserve } from './rules.mjs';
+import { NAMES, randomBelow, tileWall, counts, win, winningGroups, tingOptions, settle, reserve } from './rules.mjs';
 export const WIND = ['东', '南', '西', '北'];
 export const stamp = () => Date.now();
 export const ticket = () =>
@@ -142,19 +142,53 @@ function legal(r) {
 function newDeadline(r, now, animation = 0) {
   r.game.due = now + animation + (r.practice && r.game.turn !== 0 ? 760 : 60000);
 }
+function circleForNextHand(r, dealer) {
+  const last = r.game;
+  // In an older save only the very first hand establishes a known starting
+  // dealer. For later saves there is no history of repeats to count.
+  const first = r.round === 1 && last?.result?.before;
+  const circle = last?.circle ?? (first && { number: 1, position: 1, firstRound: 1, before: first });
+  if (circle && !last.circleEnd) {
+    return { ...circle, position: circle.position + Number(last.dealer !== dealer) };
+  }
+  return {
+    number: (last?.circle?.number || 0) + 1,
+    position: 1,
+    firstRound: r.round + 1,
+    before: r.seats.map((p) => p.score),
+  };
+}
+
+// Keep a single public receipt to consult after the brief in-table reveal.
+// No concealed hands, deck, seat credentials, or preceding receipts.
+function previousHand(r) {
+  const g = r.game;
+  if (!g?.result) return null;
+  return {
+    round: r.round, dealer: g.dealer, kongs: g.kongs,
+    result: g.result, ruling: roundRuling(g),
+    players: g.players.map((p) => ({ ting: p.ting })),
+  };
+}
+
 export function start(r, now = stamp(), rand = randomBelow) {
   if (r.phase !== 'lobby' && r.phase !== 'result') fail('牌桌状态已变化');
-  if (r.seats.length !== 4 || r.seats.some((x) => !x?.ready)) fail('四位牌友都准备后才能开局');
+  const continuing = r.phase === 'result' && r.game.continueAt != null && now >= r.game.continueAt;
+  if (r.seats.length !== 4 || r.seats.some((x) => !x || (!continuing && !x.ready))) fail('四位牌友都准备后才能开局');
   if (r.practice) {
     if (!r.seats[0].token || r.seats[0].bot || r.seats.slice(1).some((s) => !s.bot || s.token)) fail('试打座位异常');
   } else if (r.seats.some((x) => x.bot || !x.token) || new Set(r.seats.map((s) => s.token)).size !== 4)
     fail('四位牌友都准备后才能开局');
   if (r.game?.matchFinal) fail('本场已清算');
   const dealer = r.game ? r.game.nextDealer : rand(4);
+  const circle = circleForNextHand(r, dealer);
+  const previous = previousHand(r);
   r.round++;
   r.phase = 'roll';
   r.game = {
     players: Array.from({ length: 4 }, blank),
+    circle,
+    previous,
     dealer,
     wall: tileWall(rand),
     opening: null,
@@ -209,7 +243,7 @@ export function rollDice(r, i, turn, now = stamp(), rand = randomBelow) {
   legal(r);
   newDeadline(r, now, OPENING_MS);
 }
-function end(r, info) {
+function end(r, info, now) {
   const g = r.game;
   if (r.phase !== 'play' || g.result) fail('本盘已结算');
   const ledger = settleLedger(
@@ -223,6 +257,8 @@ function end(r, info) {
   g.claims = null;
   g.turnActions = null;
   g.nextDealer = followingDealer(g, info.winner);
+  g.circleEnd = g.circle?.position === 4 && g.nextDealer !== g.dealer;
+  g.continueAt = g.matchFinal || g.circleEnd ? null : now + 6000;
   for (let i = 0; i < 4; i++) {
     r.seats[i].score = ledger.after[i];
     r.seats[i].ready = !!r.seats[i].bot;
@@ -241,7 +277,7 @@ function draw(r, who, tail, now) {
       delta: [0, 0, 0, 0],
       items: [],
       note: '牌墙留墩，本局不计分',
-    });
+    }, now);
     return;
   }
   const cut = g.opening?.cut ?? 0;
@@ -258,7 +294,7 @@ function draw(r, who, tail, now) {
   legal(r);
   newDeadline(r, now, DRAW_MS);
 }
-function finishWin(r, who, from, t, rob = false) {
+function finishWin(r, who, from, t, rob, now) {
   const g = r.game,
     p = g.players[who],
     v = eligibleWin(p, t, from === null);
@@ -286,7 +322,7 @@ function finishWin(r, who, from, t, rob = false) {
     rob,
     ...v2,
     note: v2.pack ? '未分摊：一人包三家' : '其余三家各付一份',
-  });
+  }, now);
 }
 function ask(r, from, t, rob, now) {
   const g = r.game,
@@ -342,7 +378,7 @@ function resolve(r, now) {
       const i = (q.from + k) % 4;
       if (q.replies[i] !== pr) continue;
       if (pr === 'hu') {
-        finishWin(r, i, q.from, q.t, q.rob);
+        finishWin(r, i, q.from, q.t, q.rob, now);
         return;
       }
       const p = g.players[i],
@@ -388,7 +424,7 @@ export function act(r, i, b, now = stamp()) {
   if (g.turn !== i) fail('还没轮到你');
   const a = g.turnActions;
   if (k === 'hu' && a.hu) {
-    finishWin(r, i, null, g.drawn);
+    finishWin(r, i, null, g.drawn, false, now);
     return;
   }
   if (k === 'an' && a.an.includes(t)) {
@@ -434,7 +470,7 @@ function restartMatch(r, now) {
 // Apply this in the same versioned write as the final ready vote. The
 // initial lobby still needs the host to start the first hand explicitly.
 export function advanceIfReady(r, now) {
-  if (r.phase !== 'result' || !r.seats.every((p) => p?.ready)) return;
+  if (r.phase !== 'result' || r.game.continueAt != null || !r.seats.every((p) => p?.ready)) return;
   if (r.game.matchFinal) restartMatch(r, now);
   else start(r, now);
 }
@@ -457,6 +493,7 @@ export function updateRoom(r, i, b, now = stamp()) {
       fail('请由本人手动出牌');
     case 'ready':
       if ((r.phase !== 'lobby' && r.phase !== 'result') || r.game?.matchFinal) fail('不能准备');
+      if (r.phase === 'result' && !r.seats.every(Boolean)) fail('已有牌友离席，原桌不能续局');
       s.ready = b.on !== false;
       break;
     case 'bots':
@@ -481,7 +518,7 @@ export function updateRoom(r, i, b, now = stamp()) {
         r.phase = 'closed';
         break;
       }
-      if (r.phase === 'result' && !r.game?.matchFinal) fail('本桌尚有后续对局');
+      if (r.phase === 'result' && !r.game?.matchFinal && !r.game?.circleEnd) fail('本桌尚有后续对局');
       if (r.phase === 'play' || r.phase === 'roll') fail('本局请留座，返回原房间可继续');
       r.seats[i] = null;
       if (i === r.host) {
@@ -497,10 +534,14 @@ export function updateRoom(r, i, b, now = stamp()) {
 // transfer, or reveals another player's waits before the hand is over.
 function roundRuling(g) {
   const { winner, source, tile } = g.result;
-  const ruling = { nextDealer: g.matchFinal ? null : g.nextDealer, intercepted: [], factors: [] };
+  const ruling = { nextDealer: g.matchFinal ? null : g.nextDealer, intercepted: [], factors: [], groups: [] };
   if (winner === null) return ruling;
-  const value = eligibleWin(g.players[winner], tile, source === null);
-  if (value) ruling.factors = value.factors;
+  const player = g.players[winner];
+  const value = eligibleWin(player, tile, source === null);
+  if (value) {
+    ruling.factors = value.factors;
+    ruling.groups = winningGroups(beforeWin(player, tile, source === null), tile, player.meld, g.result.row, value.shape);
+  }
   if (source === null) return ruling;
   for (let step = 1; step < 4; step++) {
     const seat = (winner + step) % 4;
@@ -554,6 +595,10 @@ export function view(r, i) {
     ...base,
     game: {
       dealer: g.dealer,
+      circle: g.circle,
+      circleEnd: !!g.circleEnd,
+      continueAt: g.continueAt ?? null,
+      previous: end ? undefined : g.previous,
       turn: g.turn,
       rollReadyAt: g.rollReadyAt,
       playAt: g.playAt,

@@ -66,7 +66,7 @@ const symbols = {
   back: 'M10 5l-8 7 8 7v-4c6-1 9-1 12 4-1-9-5-10-12-10z',
   tiles: 'M5 5L3 6v13l11 2 1-2M9 2h11v15H9zM14.5 7a2 2 0 1 0 .01 0',
   share: 'M9 9V4h12v12h-5M3 9h12v12H3z',
-  expand: 'M9 3H3v6M15 3h6v6M21 15v6h-6M9 21H3v-6',
+  ledger: 'M5 3h14v18l-3-2-4 2-4-2-3 2V3zM9 8h6M9 12h6M9 16h3',
 };
 function icon(k) {
   return `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${symbols[k]}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
@@ -75,7 +75,7 @@ function tool(k, label, sign = k) {
   return `<button class="tool" data-k="${k}" title="${label}" aria-label="${label}">${icon(sign)}</button>`;
 }
 function toolsBar() {
-  return `<nav>${tool('rules', '点数表') + tool('settings', '牌桌设置') + tool('audio', '声音设置', yuSound.on() ? 'audio' : 'mute') + (document.fullscreenEnabled ? tool('expand', '切换全屏') : '')}</nav>`;
+  return `<nav>${tool('rules', '点数表') + tool('settings', '牌桌设置') + tool('audio', '声音设置', yuSound.on() ? 'audio' : 'mute')}</nav>`;
 }
 function portrait(i, cl = '') {
   i = state?.game?.result?.avatars?.[i] ?? state?.seats[i]?.avatar ?? i;
@@ -157,10 +157,11 @@ function catalog() {
 async function scores(highlight = false) {
   const { scoreSheet } = await import('/score-sheet.js');
   modal(scoreSheet());
-  const result = highlight && state?.game.result;
+  const result = highlight && (state?.game?.result || state?.game?.previous?.result);
   const controls = document.createElement('div');
   controls.className = 'sheet-tools';
-  controls.innerHTML = '<button data-k="help">开门与玩法</button><button data-k="back">合上</button>';
+  const prior = state?.game?.previous ? '<button data-k="previous">上一盘</button>' : '';
+  controls.innerHTML = prior + '<button data-k="help">开门与玩法</button><button data-k="back">合上</button>';
   $('.score-paper').append(controls);
   if (result?.row) {
     const row = $('[data-score="' + result.row + '"]');
@@ -180,6 +181,7 @@ async function scores(highlight = false) {
 function rulesInfo() {
   modal(`<h2>开门与玩法</h2>
  <h3>定庄和开门</h3><p>第一局随机定庄。庄家坐东，拿 14 张先打，其余各拿 13 张。出牌逆时针依次为东、南、西、北。庄家胡就连庄，任一闲家胡都由本局南家接庄。荒庄无杠连庄，有杠由南家接庄。</p>
+ <p>四家依次坐庄，第四家下庄才算一圈。连庄不推进庄位。圈内每盘记分，在原桌亮牌 6 秒后接着掷骰，不用重新准备。点数表里能回看上一盘。圈末可以离开，也可以等四人准备好，带着当前积分进入下一圈。有人清零则本场结束，新场每人 100 点。</p>
  <p>每家 17 墩，每墩两张。先由庄家点「掷骰子」，从庄家算一，逆时针数到谁，谁点第二次。掷出 5 或 9 时仍由庄家点第二次。首掷 5、9 回到东，2、6、10 对应南，3、7、11 对应西，4、8、12 对应北。</p>
  <p>两掷合计，从第二掷那家右手边向左数过相应墩数，沿牌墙顺时针取牌。庄从下一墩起牌。四人轮流各取两墩，共三轮。庄跳拿两张上层，闲家依次各取一张。</p>
  <h3>上架、胡牌和留墩</h3>
@@ -307,7 +309,7 @@ function badge(s, rel) {
     v = s.seats[i],
     g = s.game,
     p = g.players[i],
-    active = !g.claims ? g.turn === i : !rel && g.claims.options.length;
+    active = g.result ? g.result.winner === i : !g.claims ? g.turn === i : !rel && g.claims.options.length;
   return `<div class="opbadge rel${rel}${active ? ' active' : ''}${i === g.dealer ? ' dealer' : ''}" aria-label="${E(v.name)}，${v.wind}家，手牌${p.n}张，积分${v.score}">
  ${portrait(i)}${i === g.dealer ? '<strong class="dealer-seal" aria-label="庄家">庄</strong>' : ''}<i class="wind ${i === g.dealer ? 'banker' : ''}">${v.wind}</i>
  <b>${E(v.name)}${v.bot ? '<i class="cpu">电脑</i>' : ''}</b><small>${v.score}</small>${p.ting ? '<em>听</em>' : ''}</div>`;
@@ -372,78 +374,42 @@ function play() {
   }
   const choice = selected === null ? -1 : selectedIndex;
   for (const el of hand.children) el.setAttribute('aria-pressed', String(+el.dataset.index === choice));
-  $('.decisions').innerHTML = waits + window.JCAction.markup(s, own, acts, claim, selected, prompt);
+  $('.decisions').innerHTML = g.continueAt != null
+    ? window.JCResult.intermission(s)
+    : waits + window.JCAction.markup(s, own, acts, claim, selected, prompt);
   window.JCTable.mount(can, s, choice, all, Date.now() + serverOffset);
 }
 function result() {
-  const s = state,
-    g = s.game,
-    w = g.result,
-    done = s.matchFinal,
-    canRematch = s.seats.every(Boolean),
-    host = s.host === s.seat;
-  const winner = w.winner,
-    type = winner === null ? '荒庄' : w.title.slice(w.players[winner].length + 3).replace('点和', '点胡');
-  const tiles = winner === null ? [] : [...g.players[winner].tiles].sort((a, b) => a - b);
-  if (winner !== null && w.source === null) tiles.splice(tiles.indexOf(w.tile), 1);
-  const score = (v) => (v > 0 ? '+' + v : v);
-  const factors = ['good', 'double', 'triple'].includes(w.row) ? g.ruling?.factors.join('、') : '';
-  app.className = 'resultpage';
-  const ready = s.seats.every((p, i) => p && (i === s.host || p.ready));
-  const pending = s.seats.filter((p, i) => p && i !== s.host && !p.ready).length;
-  const playerState = (i) => {
-    if (!s.seats[i]) return '已离开';
-    if (s.practice || !canRematch) return '';
-    if (i === s.host) return '房主';
-    return s.seats[i].ready ? (done ? '已同意' : '已准备') : done ? '待同意' : '待准备';
-  };
-  const buttons = done
-    ? !canRematch
-      ? '<button class="gold" data-k="leave">返回大厅</button>'
-      : `<button class="glass" data-k="leave">离开</button>${host ? `<button class="gold" data-k="restart" ${ready ? '' : 'disabled'}>原桌重开</button>` : `<button class="gold" data-k="rematch">${s.seats[s.seat]?.ready ? '取消同意' : '同意重开'}</button>`}`
-    : host
-      ? `<button class="gold" data-k="start" ${ready ? '' : 'disabled'}>下一局</button>`
-      : `<button class="gold" data-k="ready">${s.seats[s.seat]?.ready ? '取消准备' : '下一局准备'}</button>`;
-  app.innerHTML = `<section class="results">
- <div class="winnerart">${winner === null ? '' : portrait(winner)}<h1>${E(type)}</h1>${winner === null ? '' : `<strong>${E(w.players[winner])}</strong>`}</div>
- <div class="receipt">
- <div class="result-title"><h2>${done ? '本场结算' : '第 ' + s.round + ' 局'}</h2><b>我的积分 <strong>${score(w.delta[s.seat])}</strong></b></div>
- ${
-   winner !== null
-     ? `<div class="winning">${g.players[winner].meld
-         .map(
-           (m) =>
-             `<span>${Array(m.kind === 'peng' ? 3 : 4)
-               .fill(face(m.t))
-               .join('')}</span>`,
-         )
-         .join('')}${tiles.map((t) => face(t)).join('')}${face(w.tile, 'recent')}</div>`
-     : ''
- }
- <div class="fan">${w.items.map(([k, v], i) => `<span>${E(k)} <b>${E(i === 0 && factors ? factors : v)}</b></span>`).join('')}</div>
- ${w.row ? '<button class="explain-row" data-k="scoresheet" data-result>核对本局点数</button>' : ''}
- <p>${E(window.JCAction.receiptNote(s))}</p>
- ${done ? `<p>清零 · ${w.zeroSeats.map((i) => E(w.players[i])).join('、')}　合计 ${w.total} 点</p>` : ''}
- ${w.nominal?.some((v, i) => v !== w.delta[i]) ? `<p>余额封顶，赢家应收 ${w.nominal[winner]} 点，实收 ${w.delta[winner]} 点。</p>` : ''}
- <div class="scores">${w.after
-   .map((v, i) => i)
-   .sort((a, b) => (done ? w.ranks[a] - w.ranks[b] : a - b))
-   .map(
-     (i) =>
-       `<div class="${winner === i ? 'won' : ''}">${portrait(i)}<b>${E((done ? '第' + w.ranks[i] + '名 · ' : '') + w.players[i])}</b>
- <small>${[i === s.seat ? '我' : '', i === g.dealer ? '东庄' : '东南西北'[(i - g.dealer + 4) % 4] + '家', winner === i ? '赢家' : '', playerState(i)].filter(Boolean).join(' · ')}</small>
- <span>余额 ${w.after[i]}${w.nominal[i] !== w.delta[i] ? ' · 应' + (w.nominal[i] > 0 ? '收' : '付') + Math.abs(w.nominal[i]) : ''}</span>
- <strong>${score(w.delta[i])}</strong></div>`,
-   )
-   .join('')}</div>
- ${done && !canRematch ? '<p role="status">已有牌友离席，原桌不能重开。</p>' : ''}
- ${!s.practice && canRematch ? `<p class="prepare-note" role="status">${pending ? '等待 ' + pending + ' 位牌友' + (done ? '同意重开' : '准备') : host ? '牌友已就绪，可以开局' : '已准备，等待房主开局'}</p>` : ''}
- <div class="doors">${s.practice && !done ? '<button class="glass" data-k="leave">离开试打</button>' : ''}${buttons}</div></div></section>`;
+  const s = state;
+  const key = [s.code, s.matchId, s.round].join('-');
+  if (app.querySelector('.results')?.dataset.round !== key) {
+    const skin = localStorage.getItem('yu.skin') === 'night' ? ' night' : '';
+    const cycle = s.game.circle;
+    const heading = cycle
+      ? (s.matchFinal ? '本场结束 · ' + s.round : '第 ' + cycle.number + ' 圈结算 · ' + (s.round - cycle.firstRound + 1)) + ' 盘'
+      : '第 ' + s.round + ' 盘';
+    app.className = 'resultpage' + skin;
+    app.innerHTML = `<article class="results" data-round="${key}">
+      <div class="result-top">
+        <div><img src="/mark.svg" alt=""><span>榆次麻将</span><b>${heading}</b></div>
+        <nav aria-label="结算核对">
+          <button data-k="ledger">${icon('ledger')}积分明细</button>
+          <button data-k="scoresheet" data-result>${icon('rules')}点数表</button>
+        </nav>
+      </div>
+      ${window.JCResult.summary(s)}
+      <section class="next-panel" aria-label="下一局"></section>
+    </article>`;
+  }
+  const panel = $('.next-panel');
+  const active = panel.contains(document.activeElement) && document.activeElement.dataset.k;
+  panel.innerHTML = window.JCResult.controls(s);
+  if (active) panel.querySelector('[data-k="' + active + '"]')?.focus({ preventScroll: true });
 }
 function render() {
   if (!state) return lobby();
   if (state.phase === 'lobby') waiting();
-  else if (state.phase === 'play' || state.phase === 'roll') play();
+  else if (state.phase === 'play' || state.phase === 'roll' || state.game?.continueAt != null) play();
   else if (state.phase === 'result') {
     window.JCTable.stop();
     result();
@@ -453,6 +419,9 @@ function render() {
 
 function clock() {
   const c = $('#clock');
+  const countdown = $('[data-countdown]');
+  if (countdown && state?.game?.continueAt != null)
+    countdown.textContent = Math.max(0, Math.ceil((state.game.continueAt - Date.now() - serverOffset) / 1000));
   app.classList.toggle('offline', network === '重连中');
   const connection = $('.signal');
   if (connection && connection.textContent !== network) connection.textContent = network;
@@ -519,7 +488,7 @@ function accept(v, fresh = false) {
     u.searchParams.set('room', state.code);
     history.replaceState(null, '', u);
   }
-  if (fresh) closeSheet();
+  if (fresh || (before?.phase === 'result' && state.phase !== 'result')) closeSheet();
   render();
   if (fresh && state.practice) yuSound.speak('开局');
   else window.JCAction.observe(before, state);
@@ -571,7 +540,9 @@ async function poll() {
     }
   } finally {
     polling = false;
-    queue(document.hidden ? 4500 : network === '重连中' ? 1300 : ['play', 'roll'].includes(state?.phase) ? 330 : 850);
+    const pause = state?.game?.continueAt;
+    const delay = pause != null ? Math.max(100, Math.min(950, pause - Date.now() - serverOffset)) : 850;
+    queue(document.hidden ? 4500 : network === '重连中' ? 1300 : ['play', 'roll'].includes(state?.phase) ? 330 : delay);
   }
 }
 function reset() {
@@ -653,13 +624,12 @@ document.addEventListener('click', async (e) => {
       if (!yuSound.on() || !yuSound.level('voice')) toast('请先开启报牌声音');
       else yuSound.speak(el.dataset.call);
       return;
-    case 'expand':
-      try {
-        if (document.fullscreenElement) await document.exitFullscreen();
-        else await document.documentElement.requestFullscreen();
-      } catch {
-        toast('当前浏览器无法切换全屏');
-      }
+    case 'ledger':
+      if (state?.phase === 'result') modal(window.JCResult.details(state));
+      return;
+    case 'previous':
+      if (state?.game?.previous)
+        modal(window.JCResult.details({ seat: state.seat, game: state.game.previous }, true));
       return;
     case 'character':
     case 'scale':
@@ -758,6 +728,7 @@ document.addEventListener('click', async (e) => {
     case 'ready':
     case 'rematch':
     case 'restart':
+      if (el.dataset.on && (state.phase !== 'result' || el.dataset.on === String(state.seats[state.seat].ready))) return;
       await transact('act', { code: state.code, type: k, on: !state.seats[state.seat].ready });
       return;
   }

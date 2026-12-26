@@ -142,6 +142,45 @@ export function waits(hand, melds = []) {
   return rawWaits(hand, melds);
 }
 
+const isPungHand = (f) => !f.seven && f.sets.every(([kind]) => kind === 'p');
+const hasDragon = (f) =>
+  [0, 9, 18].some((start) =>
+    [start, start + 3, start + 6].every((rank) => f.sets.some(([kind, n]) => kind === 's' && n === rank)),
+  );
+
+// Display the decomposition which earned the points, including exposed sets.
+// The winning tile is part of that group, never an extra copy beside the hand.
+export function winningGroups(hand, tile, melds, row, shape = '') {
+  const full = [...hand, tile];
+  const forms = decomps(full, melds).filter((form) => {
+    if (/pairs$/i.test(row)) return form.seven;
+    if (/dragon/i.test(row)) return hasDragon(form);
+    if (/pung/i.test(row)) return isPungHand(form);
+    return !form.seven;
+  });
+  const form = forms.find((f) => shape && classify([f], tile, true) === shape) || forms[0];
+  if (!form) return [];
+  const groups = melds.map(({ kind, t }) => ({ kind, tiles: Array(kind === 'peng' ? 3 : 4).fill(t) }));
+  if (form.seven) {
+    full.sort((a, b) => a - b);
+    for (let i = 0; i < 14; i += 2) groups.push({ kind: 'pair', tiles: full.slice(i, i + 2) });
+  } else {
+    for (const [kind, n] of form.sets) {
+      groups.push(kind === 's' ? { kind: 'sequence', tiles: [n, n + 1, n + 2] } : { kind: 'triplet', tiles: [n, n, n] });
+    }
+    groups.push({ kind: 'pair', tiles: [form.pair, form.pair] });
+  }
+  const choices = groups.slice(melds.length).filter((group) => group.tiles.includes(tile));
+  const hit = choices.find(({ kind, tiles }) => {
+    if (shape === '单钓') return kind === 'pair';
+    if (kind !== 'sequence') return false;
+    if (shape === '坎张') return tiles[1] === tile;
+    return shape === '边张' && ((tiles[0] % 9 === 0 && tiles[2] === tile) || (tiles[0] % 9 === 6 && tiles[0] === tile));
+  }) || choices[0];
+  hit.hit = hit.tiles.lastIndexOf(tile);
+  return groups;
+}
+
 // A hand can decompose in several ways. Identify the most specific matching
 // rows here, then always settle from the signed-off table, including packages.
 export function win(hand, tile, melds = []) {
@@ -159,13 +198,9 @@ export function win(hand, tile, melds = []) {
   const wind = suits.size === 0;
   const closed = melds.every((m) => m.kind === 'an');
   const simple = tiles.every((t) => t < 27 && t % 9 !== 0 && t % 9 !== 8);
-  const pung = forms.some((f) => !f.seven && f.sets.every(([kind]) => kind === 'p'));
+  const pung = forms.some(isPungHand);
   const seven = forms.some((f) => f.seven);
-  const dragon = forms.some((f) =>
-    [0, 9, 18].some((start) =>
-      [start, start + 3, start + 6].every((rank) => f.sets.some(([kind, n]) => kind === 's' && n === rank)),
-    ),
-  );
+  const dragon = forms.some(hasDragon);
   const rows = [];
   const factors = [closed && '门清', simple && '断幺', shape].filter(Boolean);
   rows.push(['plain', 'good', 'double', 'triple'][factors.length]);

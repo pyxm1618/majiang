@@ -265,7 +265,8 @@
     c.shadowBlur = unit * 0.18;
     c.fillStyle = '#83f8ee';
     c.font = 'bold ' + Math.max(9, unit * 0.5) + 'px sans-serif';
-    c.fillText('第 ' + s.round + ' 局', x, y - unit * 0.48);
+    const hand = g.circle ? g.circle.number + '圈 · ' + g.circle.position + '庄' : '第 ' + s.round + ' 局';
+    c.fillText(hand, x, y - unit * 0.48, unit * 2.72);
     line(
       c,
       [
