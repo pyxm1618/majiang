@@ -119,7 +119,7 @@
       ? `<button class="next-hand${ready ? ' cancel' : ''}" data-k="${done ? 'rematch' : 'ready'}" data-on="${!ready}">${label}</button>`
       : '<button class="next-hand" data-k="leave">返回大厅</button>';
     const leave = complete && (s.practice || done || g.circleEnd) ? `<button class="leave-match" data-k="leave">${s.practice ? '退出试打' : '离开房间'}</button>` : '';
-    const next = !complete ? '已有牌友离开' : done ? '每人 100 点' : g.circleEnd ? '下圈南家接庄' : g.ruling?.nextDealer === g.dealer ? '东家连庄' : '南家接庄';
+    const next = !complete ? '已有牌友离开' : done ? '每人 50 点' : g.circleEnd ? '下圈南家接庄' : g.ruling?.nextDealer === g.dealer ? '东家连庄' : '南家接庄';
     return `<ul class="seat-states" aria-label="四家准备状态" aria-live="polite">${names}</ul>
       <div class="next-row">${leave}${primary}<span class="ready-count" role="status">${next}${complete ? `<b>已准备 ${n} / 4</b>` : ''}</span></div>`;
   }

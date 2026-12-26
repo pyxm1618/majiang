@@ -116,9 +116,11 @@ test('36 行牌型遍历庄位、赢家、出牌人及上架、未上架、抢�
           assert.equal(bill.row, id, label);
           assert.equal(bill.column, ['闲家点胡', '庄家点胡', '大包', '包庄', '闲家自摸', '庄家自摸'][column]);
           assert.deepEqual(bill.delta, expected, label);
-          const ledger = settleLedger([100, 100, 100, 100], bill.delta, winner);
-          assert.deepEqual(ledger.after, expected.map((v) => 100 + v));
-          assert.equal(ledger.after.reduce((a, b) => a + b), 400);
+          const ledger = settleLedger([50, 50, 50, 50], bill.delta, winner);
+          const paid = expected.map((v) => v < 0 ? Math.min(-v, 50) : 0);
+          const received = paid.reduce((a, b) => a + b, 0);
+          assert.deepEqual(ledger.after, paid.map((v, i) => i === winner ? 50 + received : 50 - v));
+          assert.equal(ledger.after.reduce((a, b) => a + b), 200);
           cases++;
         }
       }
@@ -133,9 +135,9 @@ test('无效赢家、庄位、来源、未确认的上架状态或空赢分不�
     { winner: -1 }, { winner: 2 }, { dealer: 4 }, { dealer: '0' }, { from: undefined }, { from: -1 },
     { fromTing: undefined }, { fromTing: 'false' }, { rob: 'no' }, { from: null, rob: true },
   ]) assert.throws(() => classicPayment('purePung', { ...context, ...bad }), /座位|点炮|上架|抢杠/);
-  assert.throws(() => settleLedger([100, 100, 100, 100], [0, 0, 0, 0], 1), /凭证/);
-  assert.throws(() => settleLedger([100, 100, 200, ,], [0, 0, 0, 0], null), /账目/);
-  assert.throws(() => settleLedger([100, 100, 100, 100], [-13, 13, , 0], 1), /凭证/);
+  assert.throws(() => settleLedger([50, 50, 50, 50], [0, 0, 0, 0], 1), /凭证/);
+  assert.throws(() => settleLedger([50, 50, 100, ,], [0, 0, 0, 0], null), /账目/);
+  assert.throws(() => settleLedger([50, 50, 50, 50], [-13, 13, , 0], 1), /凭证/);
 });
 
 test('非法吃牌、错误牌号或第五张不可借报听和胡牌进入计分', () => {

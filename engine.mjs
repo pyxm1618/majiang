@@ -47,6 +47,7 @@ export function room(code, name, cfg = {}, now = stamp()) {
     created: now,
     updated: now,
     matchId: 1,
+    openingChips: OPENING_CHIPS,
     manualPlayVersion: 1,
     round: 0,
     phase: 'lobby',
@@ -249,6 +250,7 @@ function end(r, info, now) {
     r.seats.map((s) => s.score),
     info.delta,
     info.winner,
+    r.openingChips,
   );
   r.phase = 'result';
   g.result = { ...info, ...ledger, players: r.seats.map((s) => s.name), avatars: r.seats.map((s, i) => s.avatar ?? i) };
@@ -456,6 +458,7 @@ export function act(r, i, b, now = stamp()) {
 }
 function restartMatch(r, now) {
   r.matchId++;
+  r.openingChips = OPENING_CHIPS;
   r.round = 0;
   r.game = null;
   r.phase = 'lobby';
@@ -649,7 +652,8 @@ export function migrateRoom(r, now = stamp()) {
     r.matchId = 1;
     delete r.cfg.rounds;
     for (const seat of r.seats) if (seat) seat.score = OPENING_CHIPS;
-    r.migrationNote = '本桌已启用每人100点；旧赛制的分数不带入新积分。';
+    r.openingChips = OPENING_CHIPS;
+    r.migrationNote = '本桌已启用每人 50 点。旧赛制的分数不带入新积分。';
     if (r.phase === 'result') {
       r.round = 0;
       r.game = null;
@@ -663,6 +667,12 @@ export function migrateRoom(r, now = stamp()) {
     }
     st(r);
     log(r, r.migrationNote);
+    changed = true;
+  }
+  // Rooms saved before the change started at 100. Never rebase a live ledger.
+  if (r.openingChips === undefined) {
+    r.openingChips = r.phase === 'lobby' ? OPENING_CHIPS : 100;
+    if (r.phase === 'lobby') for (const seat of r.seats) if (seat) seat.score = OPENING_CHIPS;
     changed = true;
   }
   // Existing V5 rooms may have a stored auto flag or a short timer from the old mode.

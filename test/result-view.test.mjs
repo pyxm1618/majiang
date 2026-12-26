@@ -38,7 +38,7 @@ test('按实际和牌拆组，副露、坎五条、二筒将和唯一的胡牌�
   assert.deepEqual(groups.map((g) => g.kind), ['peng', 'peng', 'peng', 'sequence', 'pair']);
   assert.deepEqual(groups.map((g) => g.tiles), [[17,17,17],[18,18,18],[27,27,27],[21,22,23],[10,10]]);
   assert.deepEqual(groups.filter((g) => g.hit !== undefined).map((g) => g.hit), [1]);
-  assert.equal(view(r, 0).game.result.after[0], 100);
+  assert.equal(view(r, 0).game.result.after[0], 50);
 });
 
 test('一副牌有多种拆法时，展示与最终计分的七对、龙或碰相同，杠保留四张', () => {
@@ -77,9 +77,9 @@ test('主画面突出牌型和完整手牌，四席能看准备和取消，局�
   assert.equal((html.match(/data-hit=/g) || []).length, 1);
   assert.match(ui.details(s), /本局变动/);
   assert.match(ui.details(s), /当前积分/);
-  assert.match(ui.details(s), /100/);
-  assert.match(ui.details(s), /113/);
-  assert.match(ui.details(s), /87/);
+  assert.match(ui.details(s), /50/);
+  assert.match(ui.details(s), /63/);
+  assert.match(ui.details(s), /37/);
   assert.match(ui.details(s), /包庄/);
   assert.match(ui.controls(s), /准备下一局/);
   assert.equal((ui.controls(s).match(/待准备/g) || []).length, 4);
@@ -94,7 +94,7 @@ test('清零时需明确原桌重开，席位已离开就不能再准备；荒�
   const s = view(resultTable(), 0);
   s.matchFinal = true;
   s.game.result.zeroSeats = [2];
-  s.game.result.after = [100, 100, 0, 200];
+  s.game.result.after = [50, 50, 0, 100];
   s.game.ruling.nextDealer = null;
   assert.match(ui.controls(s), /准备新一场/);
   s.seats[1] = null;
@@ -123,7 +123,7 @@ test('圈内只在牌桌上短暂亮牌，末庄下庄才看圈结算。圈明�
   assert.equal((inline.match(/data-face=/g) || []).length, 14);
   s.game.circleEnd = true;
   s.game.continueAt = null;
-  s.game.circle.before = [91, 110, 99, 100];
+  s.game.circle.before = [41, 60, 49, 50];
   assert.match(ui.controls(s), /准备下一圈/);
   assert.match(ui.summary(s), /末盘/);
   assert.match(ui.details(s), /本圈变动/);
