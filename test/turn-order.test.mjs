@@ -11,7 +11,7 @@ function readyTable(dealer) {
   const r = room('311444', '甲');
   for (const name of ['乙', '丙', '丁']) join(r, name);
   for (const player of r.seats) player.ready = true;
-  dealRound(r, 0, (n) => dealer % n);
+  dealRound(r, 0, (n) => dealer % n, dealer);
   return r;
 }
 

@@ -171,3 +171,8 @@ aside .glass{font-size:clamp(12px,1.2vw,20px);padding:.3em}
 .solo svg{width:1.1em;height:1.1em}
 @media(orientation:portrait){.modes{top:62%}.solo{font-size:clamp(16px,2.7vh,26px)}.plaque.join{margin-top:6%}}
 @media(max-height:500px) and (orientation:landscape){.modes{top:46%}.solo{font-size:18px}.plaque.join{margin-top:5%}}
+.return-options{display:flex;justify-content:center;gap:2%;margin-top:6%}
+.return-options .solo{margin:0;padding:.65em .85em;font:600 clamp(13px,min(1.45vw,2.6vh),21px)/1.15 sans-serif;white-space:nowrap}
+.return-options .resume{color:#ffe2a0;text-decoration:none;background:linear-gradient(#75452d,#412734)}
+@media(orientation:portrait){.return-options .solo{font-size:clamp(12px,3.5vw,19px)}}
+@media(orientation:landscape) and (max-height:500px){.return-options .solo{padding:.6em;font-size:clamp(11px,3vh,15px)}.return-options svg{display:none}}

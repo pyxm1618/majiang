@@ -12,6 +12,7 @@ const E = (s) =>
     .replaceAll("'", '&#39;');
 const nameKey = 'jinchun.nickname',
   storeKey = 'jinchun.seat.v1',
+  lastRoomKey = storeKey + '.lastRoom',
   roomCode = new URL(location.href).searchParams.get('room');
 
 let serverOffset = 0;
@@ -75,8 +76,10 @@ function tool(k, label, sign = k) {
   return `<button class="tool" data-k="${k}" title="${label}" aria-label="${label}">${icon(sign)}</button>`;
 }
 function toolsBar() {
-  return `<nav>${tool('rules', '点数表') + tool('settings', '牌桌设置') + tool('audio', '声音设置', yuSound.on() ? 'audio' : 'mute')}</nav>`;
+  const board = state?.game?.scoreboard ? '<button class="tool board-link" data-k="board">记分牌</button>' : '';
+  return `<nav>${board + tool('rules', '点数表') + tool('settings', '牌桌设置') + tool('audio', '声音设置', yuSound.on() ? 'audio' : 'mute')}</nav>`;
 }
+
 function portrait(i, cl = '') {
   i = state?.game?.result?.avatars?.[i] ?? state?.seats[i]?.avatar ?? i;
   return `<span class="portrait p${i} ${cl}" aria-hidden="true"></span>`;
@@ -94,6 +97,8 @@ function ginkgo() {
   );
 }
 function lobby() {
+  const last = localStorage.getItem(lastRoomKey);
+  const resume = !cred && /^\d{6}$/.test(last) && storedSeat(last);
   app.className = 'foyer';
   app.innerHTML = `<div class="panorama"></div>${ginkgo()}
  <header><div class="club"><img src="/mark.svg" alt="">榆次麻将</div>${toolsBar()}</header>
@@ -102,7 +107,10 @@ function lobby() {
   <div class="subtitle">四人好友场</div>
   <button class="plaque create" data-k="createDialog"><strong>创建房间</strong></button>
   <button class="plaque join" data-k="joinDialog"><strong>加入房间</strong></button>
-  <button class="solo" data-k="solo">${icon('tiles')}单人试打</button>
+  <div class="${resume ? 'return-options' : ''}">
+    ${resume ? `<a class="solo resume" href="?room=${last}">返回牌桌 · ${last}</a>` : ''}
+    <button class="solo" data-k="solo">${icon('tiles')}单人试打</button>
+  </div>
  </section>
  <footer><small>仅供娱乐 · 积分不可兑换</small>
  <div><button data-k="catalog">${icon('tiles')}牌面图鉴</button><button data-k="rules">${icon('rules')}点数表</button></div></footer>`;
@@ -180,7 +188,7 @@ async function scores(highlight = false) {
 }
 function rulesInfo() {
   modal(`<h2>开门与玩法</h2>
- <h3>定庄和开门</h3><p>第一局随机定庄。庄家坐东，拿 14 张先打，其余各拿 13 张。出牌逆时针依次为东、南、西、北。庄家胡就连庄，任一闲家胡都由本局南家接庄。荒庄无杠连庄，有杠由南家接庄。</p>
+ <h3>定庄和开门</h3><p>新房第一场从房主起逆时针各掷两骰，点大坐庄，同点先掷者优先，12 点立即定庄。原桌新一场随机打散座次，人人换风、换对家，新东家直接坐庄，不重复上场首庄。续盘、续圈不换座。定庄后另掷两次开门。庄家坐东，拿 14 张先打，其余各拿 13 张。出牌逆时针依次为东、南、西、北。庄家胡就连庄，任一闲家胡都由本局南家接庄。荒庄无杠连庄，有杠由南家接庄。</p>
  <p>四家依次坐庄，第四家下庄才算一圈。连庄不推进庄位。圈内每盘记分，在原桌亮牌 6 秒后接着掷骰，不用重新准备。点数表里能回看上一盘。圈末可以离开，也可以等四人准备好，带着当前积分进入下一圈。有人清零则本场结束，新场每人 50 点。</p>
  <p>每家 17 墩，每墩两张。先由庄家点「掷骰子」，从庄家算一，逆时针数到谁，谁点第二次。掷出 5 或 9 时仍由庄家点第二次。首掷 5、9 回到东，2、6、10 对应南，3、7、11 对应西，4、8、12 对应北。</p>
  <p>两掷合计，从第二掷那家右手边向左数过相应墩数，沿牌墙顺时针取牌。庄从下一墩起牌。四人轮流各取两墩，共三轮。庄跳拿两张上层，闲家依次各取一张。</p>
@@ -287,8 +295,8 @@ function badge(s, rel) {
   const turn = prompt
     ? `<span class="seat-turn" data-seat="${i}" role="status" aria-label="${E(prompt)}"><span class="turn-action">${E(prompt)}</span></span>`
     : '';
-  return `<div class="opbadge rel${rel}${active ? ' active' : ''}${i === g.dealer ? ' dealer' : ''}" aria-label="${E(v.name)}，${v.wind}家，手牌${p.n}张，积分${v.score}">
- ${portrait(i)}${i === g.dealer ? '<strong class="dealer-seal" aria-label="庄家">庄</strong>' : ''}<i class="wind ${i === g.dealer ? 'banker' : ''}">${v.wind}</i>
+  return `<div class="opbadge rel${rel}${active ? ' active' : ''}${i === g.dealer ? ' dealer' : ''}" aria-label="${E(v.name)}，${v.wind ? v.wind + '家' : '定庄中'}，手牌${p.n}张，积分${v.score}">
+ ${portrait(i)}${i === g.dealer ? '<strong class="dealer-seal" aria-label="庄家">庄</strong>' : ''}<i class="wind ${i === g.dealer ? 'banker' : ''}">${v.wind || g.dealerRolls?.find(x => x.seat === i)?.total || '待'}</i>
  <b>${E(v.name)}${v.bot ? '<i class="cpu">电脑</i>' : ''}</b><small>${v.score}</small>${p.ting ? '<em>听</em>' : ''}${turn}</div>`;
 }
 function play() {
@@ -325,7 +333,7 @@ function play() {
     can.dataset.seq = s.seq;
     can.setAttribute(
       'aria-label',
-      s.phase === 'roll' ? '等待' + s.seats[g.turn].wind + '家掷骰' : '四人牌桌，当前剩 ' + g.left + ' 张',
+      s.phase === 'roll' ? '等待' + s.seats[g.turn].name + '掷骰' : '四人牌桌，当前剩 ' + g.left + ' 张',
     );
     $('.players').innerHTML = [0, 1, 2, 3].map((rel) => badge(s, rel)).join('');
     hand.innerHTML = all
@@ -357,6 +365,7 @@ function result() {
       <div class="result-top">
         <div><img src="/mark.svg" alt=""><span>雀神之神</span><b>${heading}</b></div>
         <nav aria-label="结算核对">
+          ${s.game.scoreboard ? '<button data-k="board">记分牌</button>' : ''}
           <button data-k="ledger">${icon('ledger')}积分明细</button>
           <button data-k="scoresheet" data-result>${icon('rules')}点数表</button>
         </nav>
@@ -437,6 +446,7 @@ function accept(v, fresh = false) {
   if (!before && cred) {
     sessionStorage.setItem(storeKey, JSON.stringify(cred));
     localStorage.setItem(storeKey + '.' + cred.code, JSON.stringify(cred));
+    localStorage.setItem(lastRoomKey, cred.code);
     const u = new URL(location.href);
     u.searchParams.delete('solo');
     u.searchParams.set('room', state.code);
@@ -444,6 +454,12 @@ function accept(v, fresh = false) {
   }
   if (fresh || (before?.phase === 'result' && state.phase !== 'result')) closeSheet();
   render();
+  const board = sheet.open && panel.querySelector('.board-scroll');
+  if (board && state.game?.scoreboard && JSON.stringify(before?.game?.scoreboard) !== JSON.stringify(state.game.scoreboard)) {
+    const top = board.scrollTop;
+    panel.innerHTML = window.JCResult.scoreBoard(state.game.scoreboard);
+    panel.querySelector('.board-scroll').scrollTop = top;
+  }
   if (fresh && state.practice) yuSound.speak('开局');
   else window.JCAction.observe(before, state);
 }
@@ -503,6 +519,7 @@ function reset() {
   window.JCTable.stop();
   clearTimeout(timer);
   if (cred) localStorage.removeItem(storeKey + '.' + cred.code);
+  if (cred && localStorage.getItem(lastRoomKey) === cred.code) localStorage.removeItem(lastRoomKey);
   cred = null;
   state = null;
   selected = null;
@@ -573,6 +590,9 @@ document.addEventListener('click', async (e) => {
   switch (k) {
     case 'audio':
       audioSheet();
+      return;
+    case 'board':
+      if (state?.game?.scoreboard) modal(window.JCResult.scoreBoard(state.game.scoreboard));
       return;
     case 'ledger':
       if (state?.phase === 'result') modal(window.JCResult.details(state));

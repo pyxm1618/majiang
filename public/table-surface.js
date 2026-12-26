@@ -249,7 +249,7 @@
       c.shadowBlur = 0;
       c.fillStyle = dealer ? '#fff0a0' : active ? '#ffe1a0' : '#e7f2f8';
       c.font = 'bold ' + fontSize + 'px "PingFang SC",sans-serif';
-      c.fillText(seat.wind + (dealer ? '庄' : ''), 0, 0.02 * fontSize);
+      c.fillText(seat.wind ? seat.wind + (dealer ? '庄' : '') : String(g.dealerRolls?.find(x => x.seat === i)?.total ?? '待'), 0, 0.02 * fontSize);
       c.restore();
       const path = [spot(-0.53, 0.95), spot(-0.44, 0.89), spot(0.44, 0.89), spot(0.53, 0.95)];
       c.save();
@@ -265,7 +265,7 @@
     c.shadowBlur = unit * 0.18;
     c.fillStyle = '#83f8ee';
     c.font = 'bold ' + Math.max(9, unit * 0.5) + 'px sans-serif';
-    const hand = g.circle ? g.circle.number + '圈 · ' + g.circle.position + '庄' : '第 ' + s.round + ' 局';
+    const hand = g.dealer === null ? '定庄' : g.circle ? g.circle.number + '圈 · ' + g.circle.position + '庄' : '第 ' + s.round + ' 局';
     c.fillText(hand, x, y - unit * 0.48, unit * 2.72);
     line(
       c,
@@ -278,7 +278,7 @@
     );
     if (s.phase === 'roll') {
       c.font = 'bold ' + Math.max(9, unit * 0.53) + 'px sans-serif';
-      c.fillText(g.opening ? '再掷' : '首掷', x, y + unit * 0.4);
+      c.fillText(g.dealer === null ? '第' + (g.dealerRolls.length + 1) + '掷' : g.opening ? '再掷' : '首掷', x, y + unit * 0.4);
     } else {
       c.font = 'bold ' + Math.max(11, unit * 0.63) + 'px sans-serif';
       c.fillText('余 ' + g.left, x, y + unit * 0.41);

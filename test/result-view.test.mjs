@@ -10,7 +10,7 @@ function resultTable() {
   const r = room('166555', '南席');
   for (const name of ['西席', '北席', '东席']) join(r, name);
   r.seats.forEach((s) => (s.ready = true));
-  dealRound(r, 0, (n) => 3 % n);
+  dealRound(r, 0, (n) => 3 % n, 3);
   const g = r.game;
   Object.assign(g.players[0], {
     hand: [19, 19, 22, 22, 26, 26, 26],
@@ -62,6 +62,48 @@ function resultUI() {
   for (const script of ['tiles.js', 'actions-v4.js', 'results.js']) runInNewContext(read(script), scope);
   return scope.JCResult;
 }
+
+test('记分牌每人每场只列输赢，实时分在前，合计只累计已结束场次', () => {
+  const r = resultTable();
+  r.matchId = 3;
+  r.history = [
+    { matchId: 1, base: 50, scores: [60, 10, 0, 130] },
+    { matchId: 2, base: 50, scores: [40, 90, 70, 0] },
+  ];
+  const board = view(r, 2).game.scoreboard;
+  assert.deepEqual(board.rows[0].changes, [10, -40, -50, 80]);
+  assert.deepEqual(board.rows[1].changes, [-10, 40, 20, -50]);
+  assert.deepEqual(board.live.changes, r.game.result.after.map(v => v - 50));
+  assert.deepEqual(board.totals, [0, 0, -30, 30]);
+  const html = resultUI().scoreBoard(board);
+  assert.doesNotMatch(html, /总分|净输赢|小字|<small|<p>|\+0</);
+  assert.match(html, /第3场进行中[\s\S]*>实时<[\s\S]*>第1场</);
+  assert.equal((html.match(/>合计</g) || []).length, 1);
+  assert.equal((html.match(/>我</g) || []).length, 1);
+  const cells = [...html.matchAll(/<td[^>]*>([^<]*)<\/td>/g)].map(m => m[1]);
+  assert.deepEqual(cells.slice(4), ['+10', '-40', '-50', '+80', '-10', '+40', '+20', '-50', '0', '0', '-30', '+30']);
+  assert.equal(cells.length, 16);
+  assert.match(html, /class="won">\+10</);
+  assert.match(html, /class="lost">-50</);
+});
+
+test('首场中没有空合计，旧场按原起分计算，结算后只列一次并保留离席玩家', () => {
+  const ui = resultUI();
+  const r = resultTable();
+  const first = view(r, 0).game.scoreboard;
+  assert.doesNotMatch(ui.scoreBoard(first), /合计|<tfoot/);
+  r.openingChips = 100;
+  r.game.matchFinal = true;
+  r.game.result.after = [0, 120, 100, 180];
+  r.seats[1] = null;
+  const board = view(r, 0).game.scoreboard;
+  assert.deepEqual(board.totals, [-100, 20, 0, 80]);
+  assert.equal(board.live, null);
+  assert.equal(board.names[1], r.game.result.players[1]);
+  assert.equal(board.avatars[1], r.game.result.avatars[1]);
+  assert.doesNotMatch(ui.scoreBoard(board), /进行中/);
+  assert.equal(board.rows.length, 1);
+});
 
 test('主画面突出牌型和完整手牌，四席能看准备和取消，局内加减分只进明细', () => {
   const ui = resultUI();

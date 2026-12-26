@@ -15,7 +15,7 @@ function announce(hand, pung, wall) {
   const r = room('388822', '庄');
   for (const name of ['南', '西', '北']) join(r, name);
   r.seats.forEach((p) => (p.ready = true));
-  dealRound(r, 0, () => 0);
+  dealRound(r, 0, () => 0, 0);
   const g = r.game, p = g.players[0];
   const meld = [{ kind: 'peng', t: pung }];
   for (const other of g.players.slice(1)) other.hand = [];

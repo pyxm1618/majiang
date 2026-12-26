@@ -120,7 +120,10 @@ export async function handleApi(req, store) {
           continue;
         return new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } });
       }
-      return json({ state: view(r, i) });
+      // The final rematch vote may have moved this player to another seat.
+      const seat = op === 'act' && ['rematch', 'restart'].includes(b.type)
+        ? r.seats.findIndex(p => p?.token === t) : i;
+      return json({ state: view(r, seat) });
     }
     return json({ error: '桌面刚有变化，请重试' }, 409);
   } catch (e) {

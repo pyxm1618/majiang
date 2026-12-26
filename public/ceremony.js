@@ -90,10 +90,10 @@ export function choreography(stage, opening, draw) {
   const waiting = rolling && !opening;
   const phase = rolling
     ? waiting
-      ? plan
+      ? g.dealer === null ? 'await-dealer' : plan
         ? 'await-second'
         : 'await-first'
-      : plan
+      : !plan && g.dealerRolls?.length ? 'dealer-dice' : plan
         ? 'first'
         : 'stack'
     : !dealing
@@ -134,8 +134,20 @@ function updateBanner({ can, s, cy, H, half }, step, opening) {
     hint = '',
     active = -1;
   if (phase === 'stack') {
-    main = who(g.dealer) + ' 坐庄';
-    hint = '四方各码 17 墩';
+    main = g.dealer === null ? '掷骰定庄' : who(g.dealer) + ' 坐庄';
+    hint = s.matchId > 1 && s.round === 1 ? '第 ' + s.matchId + ' 场 · 已换座' : '四方各码 17 墩';
+  } else if (phase === 'dealer-dice') {
+    const last = g.dealerRolls.at(-1);
+    active = last.seat;
+    main = '定庄　' + s.seats[active].name;
+    hint = '点大坐庄 · 同点先掷优先';
+    if (t >= TUMBLE_MS) {
+      hint = last.pair.join(' + ') + ' = ' + last.total + ' 点';
+      if (g.dealer !== null) {
+        main = s.seats[g.dealer].name + ' 坐庄';
+        hint = last.total === 12 ? '12 点，直接坐庄' : s.seats[active].name + ' 掷出 ' + last.total + ' 点';
+      }
+    }
   } else if (phase === 'first' || phase === 'second') {
     const one = phase === 'first',
       pair = one ? first : second;
@@ -182,7 +194,7 @@ function updateBanner({ can, s, cy, H, half }, step, opening) {
   const soundKey = phase === 'deal' ? phase + deal.count : phase;
   if (opening.sound !== soundKey) {
     opening.sound = soundKey;
-    const sound = { stack: 'deal', first: 'diceA', second: 'diceB', cut: 'ready', deal: 'fetch', lift: 'raise' }[phase];
+    const sound = { stack: 'deal', 'dealer-dice': 'diceA', first: 'diceA', second: 'diceB', cut: 'ready', deal: 'fetch', lift: 'raise' }[phase];
     if (sound) window.yuSound.click(sound);
   }
 }
@@ -267,7 +279,10 @@ export function openingOverlay(stage, step, targets) {
   const { c, s, W, H, P } = stage,
     { phase, t } = step;
   const { first, second, roller, cut } = s.game.opening || {};
-  if (phase === 'first' || phase === 'second' || phase === 'await-second') {
+  const last = s.game.dealerRolls?.at(-1);
+  if (last && ['dealer-dice', 'await-dealer', 'await-first'].includes(phase)) {
+    castPair(c, stage, last.pair, (last.seat + 4 - s.seat) % 4, t / TUMBLE_MS);
+  } else if (phase === 'first' || phase === 'second' || phase === 'await-second') {
     const one = phase !== 'second';
     castPair(c, stage, one ? first : second, ((one ? s.game.dealer : roller) + 4 - s.seat) % 4, t / TUMBLE_MS);
   }
@@ -415,6 +430,16 @@ function showRollPrompt(stage) {
     detail.textContent = first
       ? '首掷 ' + first.join(' + ') + ' = ' + (first[0] + first[1]) + ' 点，轮到' + seat.wind + '家'
       : '庄家坐东，逆时针数到谁，谁再掷';
+    if (g.dealer === null) {
+      main.textContent = '掷骰定庄　' + (own ? '轮到你了' : '等' + seat.name);
+      detail.textContent = '点大坐庄 · 同点先掷优先 · 12 点即定庄';
+    } else if (!first && g.dealerRolls?.length) {
+      const best = g.dealerRolls.find(x => x.seat === g.dealer);
+      const tie = g.dealerRolls.some(x => x !== best && x.total === best.total);
+      detail.textContent = seat.name + ' ' + best.total + ' 点坐庄' + (tie ? ' · 同点先掷优先' : ' · 重新掷骰开门');
+    }
+    if (s.matchId > 1 && s.round === 1 && !first && g.dealer !== null)
+      detail.textContent = '第 ' + s.matchId + ' 场已换座 · 你坐' + s.seats[s.seat].wind + '风';
     node.append(main, detail);
     if (own) {
       const btn = document.createElement('button');

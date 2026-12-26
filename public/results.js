@@ -7,8 +7,9 @@
   const seatWind = (g, i) => '东南西北'[(i - g.dealer + 4) % 4];
   const seatName = (g, i) => i === g.dealer ? '东庄' : seatWind(g, i) + '家';
   const signed = (n) => (n > 0 ? '+' : '') + n;
-  const playerName = (g, i) => String(g.result.players[i])
+  const escapeName = name => String(name)
     .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+  const playerName = (g, i) => escapeName(g.result.players[i]);
 
   // Some printed rows list several alternatives. Name only the one that was made.
   function handTitle(w, factors) {
@@ -142,5 +143,29 @@
       <button class="glass" data-k="scoresheet" data-result>${w.row ? '核对点数表' : '查看点数表'}</button>
     </section>`;
   }
-  window.JCResult = { summary, intermission, controls, details };
+  function scoreBoard({ names, avatars, me, rows, live, totals }) {
+    const players = names.map((name, i) => {
+      const label = escapeName(name);
+      const tag = i === me ? '<em>我</em>' : '';
+      return `<th scope="col"><span class="board-face"><span class="portrait p${avatars[i]}" aria-hidden="true"></span>${tag}</span>
+        <span class="board-name" title="${label}">${label}</span></th>`;
+    }).join('');
+    const line = (label, changes) => {
+      const cells = changes.map(n => `<td class="${n > 0 ? 'won' : n < 0 ? 'lost' : 'even'}">${signed(n)}</td>`);
+      return `<tr><th scope="row">${label}</th>${cells.join('')}</tr>`;
+    };
+    const status = live ? `第${live.matchId}场进行中` : `第${rows.at(-1).matchId}场已结束`;
+    return `<section class="match-board" aria-labelledby="board-title">
+      <div class="board-heading"><h2 id="board-title">记分牌</h2><i aria-hidden="true"></i>
+        <span class="board-status${live ? ' active' : ''}">${status}</span></div>
+      <div class="board-scroll"><table aria-labelledby="board-title">
+        <thead><tr><th scope="col" aria-label="场次">${live ? '' : '场次'}</th>${players}</tr>
+          ${live ? line('实时', live.changes) : ''}</thead>
+        <tbody>${rows.map(row => line('第' + row.matchId + '场', row.changes)).join('')}</tbody>
+        ${rows.length ? '<tfoot>' + line('合计', totals) + '</tfoot>' : ''}
+      </table></div>
+    </section>`;
+  }
+
+  window.JCResult = { summary, intermission, controls, details, scoreBoard };
 })();

@@ -48,7 +48,7 @@ test('配牌顺序与实墙一致，摸牌和杠补每次从正确一端减一�
     dealRound(r, 0, rand);
     const g = r.game,
       { cut } = g.opening;
-    const order = history.slice(1, 136);
+    const order = history.slice(0, 135);
     const shuffled = tileWall(() => order.shift());
     const expected = Array.from({ length: 4 }, () => []);
     for (const { seat, offsets } of dealSteps(g.dealer))

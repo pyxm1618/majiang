@@ -8,7 +8,7 @@ function table(dealer) {
   const r = room('533826', '甲');
   for (const name of ['乙','丙','丁']) join(r, name);
   r.seats.forEach((s) => s.ready = true);
-  dealRound(r, Date.now() - 60000, (n) => dealer % n);
+  dealRound(r, Date.now() - 60000, (n) => dealer % n, dealer);
   return r;
 }
 
