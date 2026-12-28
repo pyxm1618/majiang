@@ -16,7 +16,7 @@ const nameKey = 'jinchun.nickname',
   roomCode = new URL(location.href).searchParams.get('room');
 
 let serverOffset = 0;
-// Invalidate pre-settlement async dialogs even if a new match starts before they resolve.
+// A dialog request owns a version until a newer dialog or page transition supersedes it.
 let sheetEpoch = 0;
 let state,
   selected = null,
@@ -63,13 +63,16 @@ function currentSheet(epoch) {
   return epoch === sheetEpoch && !state?.matchFinal;
 }
 function modal(html) {
+  sheetEpoch++;
   panel.innerHTML = html;
   if (!sheet.open) sheet.showModal();
   panel.scrollTop = 0;
 }
 function closeSheet() {
+  sheetEpoch++;
   sheet.close();
 }
+sheet.oncancel = e => { e.preventDefault(); closeSheet(); };
 $('.x').onclick = closeSheet;
 sheet.onclick = (e) => {
   if (e.target === sheet) closeSheet();
@@ -180,7 +183,7 @@ function catalog() {
  <div class="catalog">${tileNames.map((n, i) => `<button data-k="sample" data-t="${i}" aria-label="${n}">${face(i)}</button>`).join('')}</div>`);
 }
 async function scores(highlight = false) {
-  const epoch = sheetEpoch;
+  const epoch = ++sheetEpoch;
   let scoreSheet;
   try {
     ({ scoreSheet } = await import('/score-sheet.js'));
@@ -488,17 +491,15 @@ function accept(v, fresh = false) {
   }
   const enteredFinal = state.matchFinal && (!before?.matchFinal ||
     before.code !== state.code || before.matchId !== state.matchId);
-  if (enteredFinal) {
-    sheetEpoch++;
+  const returnedLobby = before?.phase !== 'lobby' && state.phase === 'lobby';
+  const changedMatch = before && (before.code !== state.code || before.matchId !== state.matchId);
+  if (enteredFinal || returnedLobby || changedMatch || fresh ||
+      (before?.phase === 'result' && state.phase !== 'result')) {
     closeSheet();
     panel.replaceChildren();
-    $('#toast').classList.remove('show');
+    if (enteredFinal || returnedLobby) $('#toast').classList.remove('show');
   }
-  if (fresh || (before?.phase === 'result' && state.phase !== 'result')) closeSheet();
-  if (before?.phase !== 'lobby' && state.phase === 'lobby') {
-    closeSheet();
-    window.JCTable.stop();
-  }
+  if (returnedLobby) window.JCTable.stop();
   render();
   const board = sheet.open && panel.querySelector('.board-scroll');
   if (board && state.game?.scoreboard && JSON.stringify(before?.game?.scoreboard) !== JSON.stringify(state.game.scoreboard)) {
@@ -562,7 +563,6 @@ async function poll() {
   }
 }
 function reset() {
-  sheetEpoch++;
   yuSound.stopSpeech();
   window.JCTable.stop();
   clearTimeout(timer);
@@ -593,7 +593,7 @@ function confirmLeave() {
     <button class="glass" data-k="back">留下</button><button class="gold" data-k="confirm-leave">确认退出</button></div>`);
 }
 async function share() {
-  const epoch = sheetEpoch;
+  const epoch = ++sheetEpoch;
   const u = new URL(location.href);
   u.search = '';
   u.searchParams.set('room', state.code);
