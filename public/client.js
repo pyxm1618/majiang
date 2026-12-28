@@ -16,6 +16,8 @@ const nameKey = 'jinchun.nickname',
   roomCode = new URL(location.href).searchParams.get('room');
 
 let serverOffset = 0;
+// Invalidate pre-settlement async dialogs even if a new match starts before they resolve.
+let sheetEpoch = 0;
 let state,
   selected = null,
   selectedIndex = -1,
@@ -56,6 +58,9 @@ function toast(s) {
   box.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => box.classList.remove('show'), 2600);
+}
+function currentSheet(epoch) {
+  return epoch === sheetEpoch && !state?.matchFinal;
 }
 function modal(html) {
   panel.innerHTML = html;
@@ -175,8 +180,15 @@ function catalog() {
  <div class="catalog">${tileNames.map((n, i) => `<button data-k="sample" data-t="${i}" aria-label="${n}">${face(i)}</button>`).join('')}</div>`);
 }
 async function scores(highlight = false) {
-  const { scoreSheet } = await import('/score-sheet.js');
-  if (state?.game?.agreement) return;
+  const epoch = sheetEpoch;
+  let scoreSheet;
+  try {
+    ({ scoreSheet } = await import('/score-sheet.js'));
+  } catch (error) {
+    if (currentSheet(epoch)) throw error;
+    return;
+  }
+  if (!currentSheet(epoch)) return;
   modal(scoreSheet());
   const result = highlight && (state?.game?.result || state?.game?.previous?.result);
   const controls = document.createElement('div');
@@ -371,7 +383,7 @@ function play() {
 }
 function result() {
   const s = state;
-  const key = [s.code, s.matchId, s.round, !!s.game.agreement].join('-');
+  const key = [s.code, s.matchId, s.round, s.matchFinal, !!s.game.agreement].join('-');
   if (app.querySelector('.results')?.dataset.round !== key) {
     const skin = localStorage.getItem('yu.skin') === 'night' ? ' night' : '';
     const cycle = s.game.circle;
@@ -474,6 +486,14 @@ function accept(v, fresh = false) {
     u.searchParams.set('room', state.code);
     history.replaceState(null, '', u);
   }
+  const enteredFinal = state.matchFinal && (!before?.matchFinal ||
+    before.code !== state.code || before.matchId !== state.matchId);
+  if (enteredFinal) {
+    sheetEpoch++;
+    closeSheet();
+    panel.replaceChildren();
+    $('#toast').classList.remove('show');
+  }
   if (fresh || (before?.phase === 'result' && state.phase !== 'result')) closeSheet();
   if (before?.phase !== 'lobby' && state.phase === 'lobby') {
     closeSheet();
@@ -542,6 +562,7 @@ async function poll() {
   }
 }
 function reset() {
+  sheetEpoch++;
   yuSound.stopSpeech();
   window.JCTable.stop();
   clearTimeout(timer);
@@ -572,6 +593,7 @@ function confirmLeave() {
     <button class="glass" data-k="back">留下</button><button class="gold" data-k="confirm-leave">确认退出</button></div>`);
 }
 async function share() {
+  const epoch = sheetEpoch;
   const u = new URL(location.href);
   u.search = '';
   u.searchParams.set('room', state.code);
@@ -588,10 +610,11 @@ async function share() {
         }
       }
     } catch {
-      toast('未能获取局域网地址，可复制房号');
+      if (currentSheet(epoch)) toast('未能获取局域网地址，可复制房号');
     }
-    if (state?.code !== current || state.game?.agreement) return;
+    if (state?.code !== current) return;
   }
+  if (!currentSheet(epoch)) return;
   const text = '雀神之神 · 榆次麻将，房号 ' + state.code + '\n' + u.href;
   modal(`<h2>房号 ${state.code}</h2>${local ? '<p>当前是本机地址，朋友无法直接打开。请让朋友使用启动窗口里的局域网地址，再输入上面的房号。</p>' : `<p>${u.protocol === 'http:' ? '请连接同一局域网。' : ''}朋友打开链接后，输入昵称即可入座。</p><input readonly class="shareurl" value="${E(u.href)}">`}
  <button class="gold" id="copy">${local ? '复制房号' : '复制邀请'}</button>`);
