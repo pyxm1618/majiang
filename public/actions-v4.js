@@ -18,12 +18,12 @@
     const g = s.game;
     if (g.result) return g.result.winner === i;
     if (!g.claims) return g.turn === i;
-    return g.claims.waitingFor?.includes(i) ?? (i === s.seat && !!g.claims.options.length);
+    return i === s.seat && !!g.claims.options.length;
   }
   function turnLabel(s, i) {
     if (s.phase !== 'play' || !isActive(s, i)) return '';
     const { claims, actions } = s.game;
-    if (i !== s.seat) return '等待' + s.seats[i].wind + '家' + (claims ? '应牌' : '出牌');
+    if (i !== s.seat) return '等待' + s.seats[i].wind + '家出牌';
     if (claims) return claims.rob ? '你可抢杠胡' : '轮到你应牌';
     if (actions?.hu) return '你可以自摸';
     return '轮到你出牌';

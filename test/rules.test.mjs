@@ -36,7 +36,7 @@ test('抢补杠成功不把原碰转为杠；漏胡后弃胡', () => {
   assert.equal(g.players[0].meld[0].kind, 'peng');
   assert(!g.players[0].hand.includes(2));
 });
-test('真人迟到仍能自行操作；局中不能加入、开第二局或离席',()=>{const r=setup(),before=structuredClone(r),who=r.game.turn;assert.throws(()=>join(r,'五'));assert.throws(()=>start(r));assert.throws(()=>updateRoom(r,who,{type:'leave',matchId:1,round:1}));view(r,who);assert.deepEqual(r,before);act(r,who,sampleMove(r,who),r.game.playAt+7200001);assert(r.turnSeq>before.turnSeq)});
+test('真人迟到仍能自行操作；局中不能加入、开第二局或未经确认离席',()=>{const r=setup(),before=structuredClone(r),who=r.game.turn;assert.throws(()=>join(r,'五'));assert.throws(()=>start(r));assert.throws(()=>updateRoom(r,who,{type:'leave',matchId:1,round:1}));view(r,who);assert.deepEqual(r,before);act(r,who,sampleMove(r,who),r.game.playAt+7200001);assert(r.turnSeq>before.turnSeq)});
 test('40 个可重复种子的完整对局：包括胡和荒庄；每次操作后牌守恒、合法座位、零和结算',()=>{let outcomes={win:0,draw:0};for(let seed=1;seed<=40;seed++){let r=setup(seed,seed%2===0),steps=0;while(r.phase==='play'&&steps++<360){const g=r.game;const i=g.claims?+Object.keys(g.claims.opts).find(k=>!g.claims.replies[k]):g.turn,b=sampleMove(r,i);assert(b);act(r,i,b,1000);if(r.phase==='play'){const all=[...g.wall,...g.players.flatMap(p=>[...p.hand,...p.river.filter(d=>!d.taken).map(d=>d.t),...p.meld.flatMap(m=>Array(m.kind==='peng'?3:4).fill(m.t))])];assert.deepEqual(counts(all),Array(34).fill(4))}}assert.equal(r.phase,'result');assert.equal(r.game.result.delta.reduce((s,x)=>s+x,0),0);outcomes[r.game.result.winner===null?'draw':'win']++}assert(outcomes.win&&outcomes.draw);console.log('40 局：',outcomes)});
 
 

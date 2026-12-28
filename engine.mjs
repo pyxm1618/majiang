@@ -173,7 +173,6 @@ function previousHand(r) {
 }
 
 export function start(r, now = stamp(), rand = randomBelow) {
-  if (r.endVote) fail('请先处理结算申请');
   if (r.phase !== 'lobby' && r.phase !== 'result') fail('牌桌状态已变化');
   const continuing = r.phase === 'result' && r.game.continueAt != null && now >= r.game.continueAt;
   if (r.seats.length !== 4 || r.seats.some((x) => !x || (!continuing && !x.ready))) fail('四位牌友都准备后才能开局');
@@ -186,6 +185,7 @@ export function start(r, now = stamp(), rand = randomBelow) {
   const circle = circleForNextHand(r, dealer);
   const previous = previousHand(r);
   r.round++;
+  delete r.roomNotice;
   r.phase = 'roll';
   r.game = {
     players: Array.from({ length: 4 }, blank),
@@ -215,7 +215,6 @@ export function start(r, now = stamp(), rand = randomBelow) {
 // Only the acting seat may trigger a roll. Values come from the server,
 // never the request. Until the second throw the complete deck stays in the wall.
 export function rollDice(r, i, turn, now = stamp(), rand = randomBelow) {
-  if (r.endVote) fail('请先处理结算申请');
   if (r.phase !== 'roll' || turn !== r.turnSeq) fail('骰子已交给下一位');
   const g = r.game;
   if (i !== g.turn) fail('还没轮到你掷骰子');
@@ -427,7 +426,6 @@ function resolve(r, now) {
   offerClaim(r, q.from, q.t, q.rob, q.pending || [], now);
 }
 export function act(r, i, b, now = stamp()) {
-  if (r.endVote) fail('请先处理结算申请');
   if (!r.seats[i]?.token && !(r.practice && i > 0 && r.seats[i]?.bot)) fail('未入座');
   if (r.phase !== 'play') fail('对局尚未开始');
   const g = r.game,
@@ -534,7 +532,7 @@ function shuffleSeats(r) {
 function restartMatch(r, now) {
   r.history ??= [];
   if (r.history.at(-1)?.matchId !== r.matchId)
-    r.history.push(matchRow(r, r.game.result.after));
+    r.history.push(matchRow(r, (r.game.agreement ?? r.game.result).after));
   shuffleSeats(r);
   r.matchId++;
   r.openingChips = OPENING_CHIPS;
@@ -551,56 +549,45 @@ function restartMatch(r, now) {
 // Apply this in the same versioned write as the final ready vote. The
 // initial lobby still needs the host to start the first hand explicitly.
 export function advanceIfReady(r, now) {
-  if (r.endVote || r.phase !== 'result' || r.game.continueAt != null || !r.seats.every((p) => p?.ready)) return;
+  if (r.phase !== 'result' || r.game.continueAt != null || !r.seats.every((p) => p?.ready)) return;
   if (r.game.matchFinal) restartMatch(r, now);
   else start(r, now);
 }
 
-// Keep the hand intact while deciding. Only the authenticated seat can vote.
-// Stop the current match without settling a second hand or revealing its tiles.
-function decideEnd(r, i, b) {
-  const g = r.game;
-  if (!g || r.practice || g.matchFinal || !r.seats.every(Boolean)) fail('本桌不能申请结算');
-  if (b.turn !== r.turnSeq) fail('申请已更新，请重试');
-  const vote = r.endVote;
-  if (b.type === 'requestEnd') {
-    if (vote) fail('已有结算申请');
-    r.endVote = { by: i, yes: [i] };
-    st(r);
-    return;
+// A lost connection is not a leave. An explicit confirmed departure from a
+// live four-person match cancels it, never charges the leaver, and never
+// hands the former player's tiles, points or score column to a replacement.
+function leaveRoom(r, i, confirmed) {
+  if (confirmed !== true) fail('请先确认退出房间');
+  const name = r.seats[i].name;
+  r.seats[i] = null;
+  if (i === r.host) r.host = r.seats.findIndex(Boolean);
+  if (r.practice || r.host < 0) {
+    r.phase = 'closed';
+  } else if (r.phase !== 'lobby' && !r.game?.matchFinal) {
+    r.matchId++;
+    r.round = 0;
+    r.phase = 'lobby';
+    r.game = null;
+    r.openingChips = OPENING_CHIPS;
+    delete r.openingDealer;
+    delete r.order;
+    delete r.history; // Rows belong only to the original group of four.
+    r.log = [];
+    for (const p of r.seats) if (p) {
+      p.score = OPENING_CHIPS;
+      p.ready = false;
+    }
+    r.roomNotice = name + '已退出，本场中止，未作结算。可邀请新牌友开新场。';
   }
-  if (!vote || typeof b.on !== 'boolean') fail('结算表决无效');
-  if (!b.on) {
-    r.endVote = null;
-    st(r);
-    return;
-  }
-  if (vote.yes.includes(i)) fail('你已经同意');
-  vote.yes.push(i);
-  if (vote.yes.length < 4) return;
-  r.endVote = null;
-  g.agreement = {
-    players: r.seats.map(s => s.name),
-    avatars: r.seats.map((s, seat) => s.avatar ?? seat),
-    after: r.seats.map(s => s.score),
-    hands: r.round - (g.result ? 0 : 1),
-  };
-  g.matchFinal = true;
-  g.continueAt = null;
-  r.phase = 'result';
-  r.history ??= [];
-  r.history.push(matchRow(r, g.agreement.after));
-  for (const p of r.seats) p.ready = false;
+  // A completed match keeps its immutable receipt for the remaining seats.
   st(r);
 }
-
 export function updateRoom(r, i, b, now = stamp()) {
   const s = r.seats[i];
   if (!s || s.bot) fail('身份无效');
-  const scoped = ['start', 'ready', 'rematch', 'restart', 'leave', 'requestEnd', 'voteEnd'];
+  const scoped = ['start', 'ready', 'rematch', 'restart', 'leave'];
   if (scoped.includes(b.type) && (b.matchId !== r.matchId || b.round !== r.round)) fail('房间已更新，请刷新后重试');
-  if (b.type === 'requestEnd' || b.type === 'voteEnd') return decideEnd(r, i, b);
-  if (r.endVote) fail('请先处理结算申请');
   if (['ready', 'rematch'].includes(b.type) && b.on !== undefined && typeof b.on !== 'boolean') fail('准备状态无效');
   switch (b.type) {
     case 'avatar':
@@ -635,17 +622,7 @@ export function updateRoom(r, i, b, now = stamp()) {
       restartMatch(r, now);
       break;
     case 'leave':
-      if (r.practice) {
-        r.phase = 'closed';
-        break;
-      }
-      if (r.phase === 'result' && !r.game?.matchFinal && r.seats.every(Boolean)) fail('请先申请结算');
-      if (r.phase === 'play' || r.phase === 'roll') fail('本局请留座，返回原房间可继续');
-      r.seats[i] = null;
-      if (i === r.host) {
-        r.host = r.seats.findIndex(Boolean);
-        if (r.host < 0) r.phase = 'closed';
-      }
+      leaveRoom(r, i, b.confirmed);
       break;
     default:
       act(r, i, b, now);
@@ -698,7 +675,7 @@ export function view(r, i) {
     migrationNote: r.migrationNote || '',
     matchId: r.matchId,
     matchFinal: !!g?.matchFinal,
-    ...(r.endVote ? { endVote: { by: r.endVote.by, yes: [...r.endVote.yes] } } : {}),
+    ...(r.phase === 'lobby' && r.roomNotice ? { roomNotice: r.roomNotice } : {}),
     code: r.code,
     seat: i,
     host: r.host,
@@ -730,7 +707,7 @@ export function view(r, i) {
       circleEnd: !!g.circleEnd,
       continueAt: g.continueAt ?? null,
       previous: end ? undefined : g.previous,
-      turn: g.turn,
+      turn: q ? null : g.turn,
       rollReadyAt: g.rollReadyAt,
       playAt: g.playAt,
       opening: g.opening,
@@ -744,15 +721,11 @@ export function view(r, i) {
       result: g.result,
       ruling: end ? roundRuling(g) : undefined,
       dragonWaits: canPassWin ? dragonWaitsAfterPass(g.players[i], q ? q.t : g.drawn, !q) : undefined,
-      claims: q
-        ? {
-            from: q.from, t: q.t, rob: q.rob,
-            // Only current responders are public. Later seats and their options stay private.
-            waitingFor: Object.keys(q.opts).map(Number).filter((seat) => !q.replies[seat]),
-            responded: !!q.replies[i],
-            options: q.replies[i] ? [] : q.opts[i] || [],
-          }
-        : null,
+      // Uninvolved seats receive an identical neutral envelope: no waiting
+      // seats, action types, rob tile, or count of other people's replies.
+      claims: !q ? null : q.opts[i]
+        ? { from: q.from, t: q.t, rob: q.rob, responded: !!q.replies[i], options: q.replies[i] ? [] : q.opts[i] }
+        : { options: [] },
       actions: !q && g.turn === i ? g.turnActions : null,
       players: g.players.map((p, z) => ({
         n: p.hand.length,
@@ -771,6 +744,12 @@ export function view(r, i) {
 // Live pre-ledger rooms retain identities and any in-flight hand. Old zero-based standings are never booked as chips.
 export function migrateRoom(r, now = stamp()) {
   let changed = false;
+  // Drop obsolete pending votes, but preserve already-settled legacy receipts.
+  if (r.endVote) {
+    delete r.endVote;
+    st(r);
+    changed = true;
+  }
   // Preserve older rooms, including their four credentials and in-flight tiles.
   if (r.cfg?.strict === true || r.cfg?.preset !== 'classic') {
     r.cfg = { preset: 'classic' };

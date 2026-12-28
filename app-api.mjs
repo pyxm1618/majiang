@@ -94,7 +94,7 @@ export async function handleApi(req, store) {
       if (!Number.isInteger(i) || i < 0) return json({ error: '本机没有这个座位的凭证' }, 403);
       let changed = migrateRoom(r, now);
       const between = r.phase === 'result' && r.game.continueAt != null;
-      if (get && between && !r.endVote && now >= r.game.continueAt) {
+      if (get && between && now >= r.game.continueAt) {
         start(r, now);
         changed = true;
       }
@@ -102,7 +102,7 @@ export async function handleApi(req, store) {
       if (op === 'act') {
         if (between && ['start', 'ready', 'rematch', 'restart'].includes(b.type))
           return json({ error: '本圈自动接续，请等下一盘掷骰' }, 409);
-        if(r.phase==='play'&&r.game.playAt>now&&!['leave','avatar','requestEnd','voteEnd'].includes(b.type)){
+        if(r.phase==='play'&&r.game.playAt>now&&!['leave','avatar'].includes(b.type)){
          return json({error:'请等起牌结束'},409);
         }
         if (b.type === 'start') r.seats[i].ready = true;
@@ -126,6 +126,8 @@ export async function handleApi(req, store) {
           continue;
         return new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } });
       }
+      // Once the seat is released its former token must never receive a seat view.
+      if (op === 'act' && b.type === 'leave') return json({ left: true });
       // The final rematch vote may have moved this player to another seat.
       const seat = op === 'act' && ['rematch', 'restart'].includes(b.type)
         ? r.seats.findIndex(p => p?.token === t) : i;

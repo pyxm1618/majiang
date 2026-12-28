@@ -62,11 +62,11 @@ test('真实发牌 / 随机打法连续多场：实际胡牌触发最终清算�
 test('终局赢家离席：冻结局内身份与账本不能随房间变；其他席不能假同意重开或重启',()=>{
  const r=fixture(newRoom(),[65,5,80,50]);r.seats[0].name='原赢家';
  go(r,0,'hu');const receipt=structuredClone(r.game.result);
- go(r,1,'rematch');go(r,0,'leave');
+ go(r,1,'rematch');go(r,0,'leave',{confirmed:true});
  assert.equal(r.host,1);assert.equal(r.seats[0],null);
  for(const i of [1,2,3]){assert.deepEqual(view(r,i).game.result,receipt);assert.equal(view(r,i).game.result.players[0],'原赢家');assert.throws(()=>go(r,i,'rematch'),/已有牌友离席/);assert.throws(()=>go(r,i,'restart'))}
  assert.equal(receipt.after.reduce((a,b)=>a+b,0),200);
- go(r,2,'leave');assert.deepEqual(view(r,3).game.result,receipt);
+ go(r,2,'leave',{confirmed:true});assert.deepEqual(view(r,3).game.result,receipt);
 });
 
 test('未开局的旧房统一改为 50 点，已开局的旧场保留原余额到本场结束', () => {

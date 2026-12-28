@@ -100,31 +100,50 @@
     </section>`;
   }
 
+  function finalBoard(s) {
+    const { names, me, rows } = s.game.scoreboard;
+    // Both the archived row and names use original-player order, even after
+    // a seat shuffle. Never show the last hand, all-time totals, or balances.
+    const { changes } = rows.find(row => row.matchId === s.matchId);
+    return `<section class="final-board" aria-labelledby="final-title">
+      <h1 id="final-title">本场净输赢</h1>
+      <ul>${names.map((name, i) => `<li><span>${escapeName(name)}${i === me ? '<small>我</small>' : ''}</span>
+        <strong class="${changes[i] > 0 ? 'gain' : changes[i] < 0 ? 'loss' : 'even'}">${signed(changes[i])}</strong></li>`).join('')}</ul>
+    </section>`;
+  }
+
   function controls(s) {
     const g = s.game, w = g.result;
     const done = s.matchFinal, complete = s.seats.every(Boolean);
     const ready = s.seats[s.seat]?.ready;
     const n = s.seats.filter((p) => p?.ready).length;
+    if (done) {
+      const status = complete ? `已准备 ${n} / 4` : '有牌友已离开';
+      return `<footer class="final-actions">
+        <small role="status">${status}</small>
+        <button class="glass" data-k="leave">返回大厅</button>
+        ${complete ? `<button class="gold" data-k="rematch" data-on="${!ready}">${ready ? '取消准备' : '准备新一场'}</button>` : ''}
+      </footer>`;
+    }
     const names = [0, 1, 2, 3].map((offset) => {
       const i = ((g.dealer ?? 0) + offset) % 4, player = s.seats[i];
       const status = !player ? '已离开' : player.ready ? '已准备' : '待准备';
       const avatar = w.avatars?.[i] ?? player?.avatar ?? i;
       const you = s.seat === i ? '<em>我</em>' : '';
-      const score = g.circleEnd || done ? `<span class="seat-total">总分 ${w.after[i]}</span>` : '';
+      const score = g.circleEnd ? `<span class="seat-total">总分 ${w.after[i]}</span>` : '';
       return `<li class="seat-state${player?.ready ? ' is-ready' : ''}${w.winner === i ? ' won' : ''}" data-seat="${i}">
         <span class="seat-photo"><i class="portrait p${avatar}" aria-hidden="true"></i>${g.dealer == null ? '' : '<b>' + seatWind(g, i) + '</b>'}</span>
         <div><strong><span title="${playerName(g, i)}">${playerName(g, i)}</span>${you}</strong>${score}<small>${status}</small></div>
       </li>`;
     }).join('');
-    const label = ready ? '取消准备' : g.agreement ? '继续' : done ? '准备新一场' : g.circleEnd ? '准备下一圈' : '准备下一局';
+    const label = ready ? '取消准备' : g.circleEnd ? '准备下一圈' : '准备下一局';
     const primary = complete
-      ? `<button class="next-hand${ready ? ' cancel' : ''}" data-k="${done ? 'rematch' : 'ready'}" data-on="${!ready}">${label}</button>`
-      : `<button class="next-hand" data-k="leave">${g.agreement ? '退出' : '返回大厅'}</button>`;
-    const needsVote = !s.practice && !done;
-    const exitLabel = s.practice ? '退出试打' : needsVote ? '申请结算' : g.agreement ? '退出' : '离开房间';
-    const leave = complete && (s.practice || done || g.circleEnd)
-      ? `<button class="leave-match" data-k="${needsVote ? 'ask-end' : 'leave'}">${exitLabel}</button>` : '';
-    const next = !complete ? '已有牌友离开' : g.agreement ? '新一场每人 50 点' : done ? '每人 50 点' : g.circleEnd ? '下圈南家接庄' : g.ruling?.nextDealer === g.dealer ? '东家连庄' : '南家接庄';
+      ? `<button class="next-hand${ready ? ' cancel' : ''}" data-k="ready" data-on="${!ready}">${label}</button>`
+      : `<button class="next-hand" data-k="leave">返回大厅</button>`;
+    const exitLabel = s.practice ? '退出试打' : '离开房间';
+    const leave = complete && (s.practice || g.circleEnd)
+      ? `<button class="leave-match" data-k="leave">${exitLabel}</button>` : '';
+    const next = !complete ? '已有牌友离开' : g.circleEnd ? '下圈南家接庄' : g.ruling?.nextDealer === g.dealer ? '东家连庄' : '南家接庄';
     return `<ul class="seat-states" aria-label="四家准备状态" aria-live="polite">${names}</ul>
       <div class="next-row">${leave}${primary}<span class="ready-count" role="status">${next}${complete ? `<b>已准备 ${n} / 4</b>` : ''}</span></div>`;
   }
@@ -175,5 +194,5 @@
     </section>`;
   }
 
-  window.JCResult = { summary, intermission, controls, details, scoreBoard };
+  window.JCResult = { summary, intermission, controls, details, scoreBoard, finalBoard };
 })();

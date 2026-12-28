@@ -40,7 +40,7 @@ function finished({ final = false, practice = false } = {}) {
     const response = await handleApi(new Request('https://table.test/api/act', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: 'Bearer ' + r.seats[i].token },
-      body: JSON.stringify({ code: r.code, type, matchId: r.matchId, round: r.round, on }),
+      body: JSON.stringify({ code: r.code, type, matchId: r.matchId, round: r.round, on, ...(type === 'leave' ? { confirmed:true } : {}) }),
     }), store);
     return { status: response.status, ...(await response.json()) };
   }

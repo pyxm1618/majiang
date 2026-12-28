@@ -173,3 +173,20 @@ test('圈内只在牌桌上短暂亮牌，末庄下庄才看圈结算。圈明�
   assert.match(ui.details(s), /\+9/);
   assert.match(ui.details(s), /\-10/);
 });
+
+test('清零总页四个大分数取当场实际净输赢，非末手、非跨场合计、非余额；旧百点场同样按真实开场值', () => {
+  const ui=resultUI();
+  for (const base of [50,100]) {
+    const r=resultTable();
+    r.openingChips=base; r.matchId=2; r.order=[2,3,0,1];
+    r.game.result.after=[base+10,0,base,2*base-10];
+    r.game.matchFinal=true;
+    r.history=[{matchId:1,base,scores:[base+5,base-5,base,base]}];
+    const s=view(r,0), html=ui.finalBoard(s);
+    const values=[...html.matchAll(/<strong class="(?:gain|loss|even)">([+-]?\d+)<\/strong>/g)].map(m=>m[1]);
+    assert.deepEqual(values,['0','+'+(base-10),'+10','-'+base.toString()]);
+    assert.equal(values.reduce((a,b)=>a+Number(b),0),0);
+    assert.equal((html.match(/<li>/g)||[]).length,4);
+    assert.doesNotMatch(html+ui.controls(s),/余额|总分|积分明细|胡牌|每人 50/);
+  }
+});

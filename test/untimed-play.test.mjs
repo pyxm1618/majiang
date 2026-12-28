@@ -42,7 +42,8 @@ test('真人出牌和应牌没有期限，过了两小时仍由本人确认', ()
   for(let i=0;i<4;i++) {
     const state=view(r,i);
     assert(!('due' in state.game) && !('botMoveAt' in state.game));
-    assert.deepEqual(state.game.claims.waitingFor,[1]);
+    assert(!('waitingFor' in state.game.claims));
+    assert.deepEqual(state.game.claims.options,i===1?['peng']:[]);
   }
   act(r,1,{turn:r.turnSeq,type:'peng'},14400000);
   assert.equal(g.turn,1);
