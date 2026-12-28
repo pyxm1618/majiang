@@ -65,7 +65,7 @@ test('试打只给本人凭证，试打房不可加入、电脑席不可认领�
   const [status, resume] = await call('state?code=' + code, null, token);
   assert.equal(status, 200);
   assert.deepEqual(resume.state.game.players[0].tiles, state.game.players[0].tiles);
-  assert.equal((await call('act', { type: 'leave', round: 1, matchId: 1, code }, token))[0], 200);
+  assert.equal((await call('act', { type: 'leave', confirmed: true, round: 1, matchId: 1, code }, token))[0], 200);
   assert.equal((await call('state?code=' + code, null, token))[0], 404);
 });
 

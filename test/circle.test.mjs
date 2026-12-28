@@ -125,7 +125,7 @@ test('盘间未到时间不能抢开或准备；重连不重置倒计时，过�
   assert.equal(saved.game.opening, null);
 });
 
-test('清零立即结算，圈末未清零仍需四人同意才能退出，不能替换原桌成员', async () => {
+test('清零立即结算，圈末未清零可单人确认退出，原房重新组桌不继承旧分', async () => {
   const r = table(0);
   [1,99,50,50].forEach((n,i) => r.seats[i].score = n);
   finish(r,'other',Date.now()-60000);
@@ -137,13 +137,12 @@ test('清零立即结算，圈末未清零仍需四人同意才能退出，不�
   finish(q,'other',Date.now()-60000);
   const call = api(q);
   assert.equal((await call(2,{type:'leave'})).status,409);
-  assert.equal((await call(2,{type:'requestEnd',turn:q.turnSeq})).status,200);
-  for (const i of [1,0,3]) assert.equal((await call(i,{type:'voteEnd',turn:q.turnSeq,on:true})).status,200);
-  assert.equal((await call(2,{type:'leave'})).status,200);
-  assert.equal((await call(0,{type:'ready',on:true})).status,409);
-  assert.equal(q.phase,'result');
-  assert.throws(()=>join(q,'路人'));
-  assert.equal(view(q,0).game.result.players[2],'丙');
+  assert.equal((await call(2,{type:'leave',confirmed:true})).status,200);
+  assert.equal(q.phase,'lobby');
+  assert.equal(q.game,null);
+  assert.equal(q.seats[2],null);
+  assert.equal(join(q,'路人'),2);
+  assert(q.seats.every(p=>p.score===50));
 });
 
 test('升级前已结算的首盘保持可查，玩家确认后按已知庄位继续，圈初积分不丢失', async () => {

@@ -496,3 +496,18 @@
   .agreed .seat-states{padding-block:.4em}
   .agreed{gap:1.3dvh}
 }
+
+/* The match ends at zero; the four signed changes are the entire scorecard. */
+.final-match{justify-content:center;gap:clamp(16px,4dvh,40px)}
+.final-board{align-self:center;width:min(100%,68rem);padding:0 4%;box-sizing:border-box}
+.final-board h1{text-align:center;font-size:clamp(18px,3dvh,30px);color:#fff0ce;letter-spacing:.1em;margin:0 0 2.5dvh}
+.final-board ul{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:0;padding:0;list-style:none}
+.final-board li{display:flex;flex-direction:column;align-items:center;gap:.4em;min-width:0;padding:.8rem .2rem;border-block:1px solid #e6cea458}
+.final-board li>span{max-width:100%;overflow-wrap:anywhere;font-size:clamp(14px,2.6dvh,22px);color:white}
+.final-board small{font:.75em sans-serif;margin-left:.35em;color:#d9cfb6}
+.final-board strong{font:bold clamp(38px,min(8vw,14dvh),96px)/1.15 system-ui,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.05em}
+.final-board .gain{color:#f7d199}.final-board .loss{color:#bcd9dc}.final-board .even{color:#eee9db}
+.final-actions{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:.6rem}
+.final-actions small{flex-basis:100%;text-align:center;color:#d5d7c8}
+.final-actions button{min-height:44px;font-size:clamp(14px,2.2dvh,20px)}
+@media (max-width:520px) and (orientation:portrait){.final-board ul{grid-template-columns:repeat(2,minmax(0,1fr))}.final-board li{border-bottom:0}.final-board strong{font-size:clamp(40px,13vw,68px)}}

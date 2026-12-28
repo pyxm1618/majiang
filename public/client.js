@@ -16,6 +16,8 @@ const nameKey = 'jinchun.nickname',
   roomCode = new URL(location.href).searchParams.get('room');
 
 let serverOffset = 0;
+// A dialog request owns a version until a newer dialog or page transition supersedes it.
+let sheetEpoch = 0;
 let state,
   selected = null,
   selectedIndex = -1,
@@ -57,16 +59,20 @@ function toast(s) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => box.classList.remove('show'), 2600);
 }
+function currentSheet(epoch) {
+  return epoch === sheetEpoch && !state?.matchFinal;
+}
 function modal(html) {
+  sheetEpoch++;
   panel.innerHTML = html;
   if (!sheet.open) sheet.showModal();
   panel.scrollTop = 0;
 }
 function closeSheet() {
-  if (state?.endVote) return;
+  sheetEpoch++;
   sheet.close();
 }
-sheet.oncancel = (e) => { if (state?.endVote) e.preventDefault(); };
+sheet.oncancel = e => { e.preventDefault(); closeSheet(); };
 $('.x').onclick = closeSheet;
 sheet.onclick = (e) => {
   if (e.target === sheet) closeSheet();
@@ -177,8 +183,15 @@ function catalog() {
  <div class="catalog">${tileNames.map((n, i) => `<button data-k="sample" data-t="${i}" aria-label="${n}">${face(i)}</button>`).join('')}</div>`);
 }
 async function scores(highlight = false) {
-  const { scoreSheet } = await import('/score-sheet.js');
-  if (state?.endVote || state?.game?.agreement) return;
+  const epoch = ++sheetEpoch;
+  let scoreSheet;
+  try {
+    ({ scoreSheet } = await import('/score-sheet.js'));
+  } catch (error) {
+    if (currentSheet(epoch)) throw error;
+    return;
+  }
+  if (!currentSheet(epoch)) return;
   modal(scoreSheet());
   const result = highlight && (state?.game?.result || state?.game?.previous?.result);
   const controls = document.createElement('div');
@@ -205,7 +218,7 @@ function rulesInfo() {
   modal(`<h2>开门与玩法</h2>
  <h3>定庄和开门</h3><p>新房第一场从房主起逆时针各掷两骰，点大坐庄，同点先掷者优先，12 点立即定庄。原桌新一场随机打散座次，人人换风、换对家，新东家直接坐庄，不重复上场首庄。续盘、续圈不换座。定庄后另掷两次开门。庄家坐东，拿 14 张先打，其余各拿 13 张。出牌逆时针依次为东、南、西、北。庄家胡就连庄，任一闲家胡都由本局南家接庄。荒庄无杠连庄，有杠由南家接庄。</p>
  <p>四家依次坐庄，第四家下庄才算一圈。连庄不推进庄位。圈内每盘记分，在原桌亮牌 6 秒后接着掷骰。点数表里能回看上一盘。圈末四人准备后带分进入下一圈。有人清零则本场结束，新场每人 50 点。</p>
- <p>好友场中途退出，请点左上角房号申请结算。其余三人都同意才结束本场，未打完的牌不计分。有人拒绝或申请人撤回，原局继续。结算后可退出，四人都愿意继续才开新场。</p>
+ <p>好友场点左上角房号即可确认退出。掉线可以回座；主动退出则不能恢复原局。若有人中途退出，本场不结算，其他人可在原房间重新组桌。</p>
  <p>每家 17 墩，每墩两张。先由庄家点「掷骰子」，从庄家算一，逆时针数到谁，谁点第二次。掷出 5 或 9 时仍由庄家点第二次。首掷 5、9 回到东，2、6、10 对应南，3、7、11 对应西，4、8、12 对应北。</p>
  <p>两掷合计，从第二掷那家右手边向左数过相应墩数，沿牌墙顺时针取牌。庄从下一墩起牌。四人轮流各取两墩，共三轮。庄跳拿两张上层，闲家依次各取一张。</p>
  <h3>上架、胡牌和留墩</h3>
@@ -298,6 +311,7 @@ function waiting() {
    )
    .join('')}</div>
  <aside><h3>雀神之神</h3>
+ ${s.roomNotice ? '<p role="status">' + E(s.roomNotice) + '</p>' : ''}
  <dl><dt>人数</dt><dd>${filled} / 4</dd><dt>初始积分</dt><dd>50 点</dd><dt>报听</dt><dd>缺一门</dd><dt>入座</dt><dd>${s.locked ? '凭密码' : '凭房号'}</dd><dt>本场结束</dt><dd>有人清零</dd></dl>
  <button class="glass" data-k="rules">查看点数表</button></aside>
  </section>
@@ -342,7 +356,7 @@ function play() {
     app.className = 'tablepage';
     app.innerHTML = `<section class="stage3">
   <canvas id="world"></canvas>
-  ${s.practice ? '<button class="table-info" data-k="quit"><b>单人试打</b><small>退出试打</small></button>' : `<button class="table-info" data-k="table-menu"><b>房号 ${s.code}</b><small>邀请 · 申请结算</small></button>`}${toolsBar()}
+  ${s.practice ? '<button class="table-info" data-k="quit"><b>单人试打</b><small>退出试打</small></button>' : `<button class="table-info" data-k="table-menu"><b>房号 ${s.code}</b><small>邀请 · 退出</small></button>`}${toolsBar()}
   <div class="players"></div><div class="hand-hit"></div><div class="decisions"></div>
   </section>`;
   }
@@ -372,7 +386,7 @@ function play() {
 }
 function result() {
   const s = state;
-  const key = [s.code, s.matchId, s.round, !!s.game.agreement].join('-');
+  const key = [s.code, s.matchId, s.round, s.matchFinal, !!s.game.agreement].join('-');
   if (app.querySelector('.results')?.dataset.round !== key) {
     const skin = localStorage.getItem('yu.skin') === 'night' ? ' night' : '';
     const cycle = s.game.circle;
@@ -380,8 +394,8 @@ function result() {
       ? (s.matchFinal ? '本场结束 · ' + s.round : '第 ' + cycle.number + ' 圈结算 · ' + (s.round - cycle.firstRound + 1)) + ' 盘'
       : '第 ' + s.round + ' 盘';
     app.className = 'resultpage' + skin;
-    app.innerHTML = s.game.agreement ? `<article class="results agreed" data-round="${key}">
-      ${window.JCResult.scoreBoard(s.game.scoreboard, '本场结算')}
+    app.innerHTML = s.matchFinal ? `<article class="results final-match" data-round="${key}">
+      ${window.JCResult.finalBoard(s)}
       <section class="next-panel" aria-label="结算后选择"></section>
     </article>` : `<article class="results" data-round="${key}">
       <div class="result-top">
@@ -475,14 +489,18 @@ function accept(v, fresh = false) {
     u.searchParams.set('room', state.code);
     history.replaceState(null, '', u);
   }
-  if (fresh || (before?.phase === 'result' && state.phase !== 'result')) closeSheet();
-  if (state.endVote || state.game?.agreement) $('#toast').classList.remove('show');
-  if (before?.endVote && !state.endVote) {
+  const enteredFinal = state.matchFinal && (!before?.matchFinal ||
+    before.code !== state.code || before.matchId !== state.matchId);
+  const returnedLobby = before?.phase !== 'lobby' && state.phase === 'lobby';
+  const changedMatch = before && (before.code !== state.code || before.matchId !== state.matchId);
+  if (enteredFinal || returnedLobby || changedMatch || fresh ||
+      (before?.phase === 'result' && state.phase !== 'result')) {
     closeSheet();
-    if (!state.matchFinal) toast('申请已结束，原局继续');
+    panel.replaceChildren();
+    if (enteredFinal || returnedLobby) $('#toast').classList.remove('show');
   }
+  if (returnedLobby) window.JCTable.stop();
   render();
-  if (state.endVote) showEndVote();
   const board = sheet.open && panel.querySelector('.board-scroll');
   if (board && state.game?.scoreboard && JSON.stringify(before?.game?.scoreboard) !== JSON.stringify(state.game.scoreboard)) {
     const top = board.scrollTop;
@@ -539,7 +557,7 @@ async function poll() {
     }
   } finally {
     polling = false;
-    const pause = state?.endVote ? null : state?.game?.continueAt;
+    const pause = state?.game?.continueAt;
     const delay = pause != null ? Math.max(100, Math.min(950, pause - Date.now() - serverOffset)) : 850;
     queue(document.hidden ? 4500 : reconnecting ? 1300 : ['play', 'roll'].includes(state?.phase) ? 330 : delay);
   }
@@ -565,21 +583,17 @@ function tableMenu() {
   const people = state.seats.map((p, i) => `<li>${portrait(i)}<b>${E(p.name)}</b><span>${p.guestId ? 'ID ' + E(p.guestId) : ''}</span></li>`).join('');
   modal(`<h2>房号 ${state.code}</h2><ul class="room-people">${people}</ul>
     <div class="doors"><button class="glass" data-k="share">邀请好友</button>
-    <button class="gold" data-k="ask-end">申请结算</button></div>`);
+    <button class="gold" data-k="leave">退出房间</button></div>`);
 }
-function showEndVote() {
-  const { by, yes } = state.endVote;
-  const voted = yes.includes(state.seat);
-  const people = state.seats.map((p, i) =>
-    `<li>${portrait(i)}<b>${E(p.name)}</b><span class="${yes.includes(i) ? 'in' : ''}">${i === by ? '发起人 · 已同意' : yes.includes(i) ? '已同意' : '待表决'}</span></li>`,
-  ).join('');
-  modal(`<section class="end-vote"><h2>申请结算</h2>
-    <p>四人同意后结算，未打完的这盘不计分。</p>
-    <ul class="room-people">${people}</ul>
-    <div class="doors"><button class="glass" data-k="vote-no" data-turn="${state.turnSeq}">${by === state.seat ? '撤回申请' : voted ? '撤回同意' : '不同意'}</button>
-    ${voted ? '' : `<button class="gold" data-k="vote-yes" data-turn="${state.turnSeq}">同意结算</button>`}</div></section>`);
+function confirmLeave() {
+  const active = !state.practice && state.phase !== 'lobby' && !state.matchFinal;
+  const message = active ? '你退出后，本场中止，不结算。其他牌友可留在原房间重新组桌。'
+    : state.practice ? '结束这次试打并返回大厅？' : '退出后可重新找房间。';
+  modal(`<h2>退出${state.practice ? '试打' : '房间'}？</h2><p>${message}</p><div class="doors">
+    <button class="glass" data-k="back">留下</button><button class="gold" data-k="confirm-leave">确认退出</button></div>`);
 }
 async function share() {
+  const epoch = ++sheetEpoch;
   const u = new URL(location.href);
   u.search = '';
   u.searchParams.set('room', state.code);
@@ -596,10 +610,11 @@ async function share() {
         }
       }
     } catch {
-      toast('未能获取局域网地址，可复制房号');
+      if (currentSheet(epoch)) toast('未能获取局域网地址，可复制房号');
     }
-    if (state?.code !== current || state.endVote || state.game?.agreement) return;
+    if (state?.code !== current) return;
   }
+  if (!currentSheet(epoch)) return;
   const text = '雀神之神 · 榆次麻将，房号 ' + state.code + '\n' + u.href;
   modal(`<h2>房号 ${state.code}</h2>${local ? '<p>当前是本机地址，朋友无法直接打开。请让朋友使用启动窗口里的局域网地址，再输入上面的房号。</p>' : `<p>${u.protocol === 'http:' ? '请连接同一局域网。' : ''}朋友打开链接后，输入昵称即可入座。</p><input readonly class="shareurl" value="${E(u.href)}">`}
  <button class="gold" id="copy">${local ? '复制房号' : '复制邀请'}</button>`);
@@ -683,9 +698,8 @@ document.addEventListener('click', async (e) => {
       solo();
       return;
     case 'quit':
-      modal(
-        '<h2>退出试打</h2><p>结束这次单人试打并返回大厅？</p><div class="doors"><button class="glass" data-k="back">继续打牌</button><button class="gold" data-k="leave">退出试打</button></div>',
-      );
+    case 'leave':
+      confirmLeave();
       return;
     case 'createDialog':
     case 'joinDialog':
@@ -701,26 +715,14 @@ document.addEventListener('click', async (e) => {
     case 'table-menu':
       tableMenu();
       return;
-    case 'ask-end':
-      modal(`<h2>申请提前结算？</h2><p>另外三人都同意后，本场按已打完的牌结算。结算后可退出或继续开新场。</p>
-        <div class="doors"><button class="glass" data-k="back">取消</button>
-        <button class="gold" data-k="request-end" data-turn="${state.turnSeq}">发起申请</button></div>`);
-      return;
-    case 'request-end':
-      await transact('act', { code: state.code, type: 'requestEnd', turn: +el.dataset.turn });
-      return;
-    case 'vote-no':
-    case 'vote-yes':
-      await transact('act', { code: state.code, type: 'voteEnd', on: k === 'vote-yes', turn: +el.dataset.turn });
-      return;
     case 'back':
       closeSheet();
       return;
-    case 'leave':
+    case 'confirm-leave':
       if (busy) return;
       busy = true;
       try {
-        await api('act', { code: state.code, type: 'leave' });
+        await api('act', { code: state.code, type: 'leave', confirmed: true });
         reset();
       } catch (err) {
         toast(err.message);

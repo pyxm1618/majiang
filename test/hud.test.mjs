@@ -40,7 +40,7 @@ test('四个庄位、四个视角均只在当前头像提示。自己明确出�
   }
 });
 
-test('北出五条时四端只标东家应牌，东过后提示随顺位转到南家，旁家看不到可胡动作和下一顺位', () => {
+test('北出五条时仅东家自己看见应牌，东过后仅南家自己获得提示，旁家看不到可胡动作和下一顺位', () => {
   const r = makeTable(3), g = r.game;
   g.players.forEach((p) => (p.hand = []));
   for (const [i, hand, pungs] of [
@@ -57,14 +57,14 @@ test('北出五条时四端只标东家应牌，东过后提示随顺位转到�
   for (const acting of [3, 0]) {
     for (const viewer of [0, 1, 2, 3]) {
       const s = view(r, viewer), q = s.game.claims;
-      assert.deepEqual(q.waitingFor, [acting]);
-      assert.deepEqual([0, 1, 2, 3].filter((i) => ui.isActive(s, i)), [acting]);
+      assert(!('waitingFor' in q));
+      assert.deepEqual([0, 1, 2, 3].filter((i) => ui.isActive(s, i)), viewer === acting ? [acting] : []);
       assert.equal(ui.turnLabel(s, 2), '');
       if (viewer === acting) {
         assert.match(ui.turnLabel(s, acting), /你.*应牌/);
         assert.deepEqual(q.options, ['hu']);
       } else {
-        assert.equal(ui.turnLabel(s, acting), acting === 3 ? '等待东家应牌' : '等待南家应牌');
+        assert.equal(ui.turnLabel(s, acting), '');
         assert.deepEqual(q.options, []);
         assert(!('pending' in q || 'opts' in q || 'replies' in q));
         assert.equal(s.game.players[acting].ws, undefined);
