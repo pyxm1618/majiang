@@ -14,12 +14,51 @@ test('no third-party server or static client credential; only a temporary TURN i
   assert.ok(!JSON.stringify(result).includes(secret));
 });
 
-import { once } from 'node:events';
+import { once, EventEmitter } from 'node:events';
 import { createServer } from 'node:http';
 import { WebSocket } from 'ws';
 import { createVoice } from '../voice-server.mjs';
 import { handleApi, TTL } from '../app-api.mjs';
 
+// Safe lifecycle simulation: no external connection, reset injection or load.
+test('rejected upgrade owns raw transport errors and closes after response or deadline',async () => {
+  const emitter = new EventEmitter();
+  createVoice({lookup:()=>null,env:{}}).attach(emitter);
+  class FixtureSocket extends EventEmitter {
+    destroyed = false;
+    end(text,callback) { this.reply=text; this.finish=callback; }
+    destroy() { if(!this.destroyed){this.destroyed=true;this.emit('close');} }
+  }
+  const check = () => {
+    const socket=new FixtureSocket();
+    emitter.emit('upgrade',{url:'/voice/peerjs',headers:{host:'fixture.test'}},socket,Buffer.alloc(0));
+    assert.match(socket.reply,/403 Forbidden/);
+    assert.equal(socket.listenerCount('error'),1);
+    return socket;
+  };
+  try {
+    const normal=check(); normal.finish(); assert(normal.destroyed);
+    const transport=check(); transport.emit('error',new Error('fixture transport ended')); assert(transport.destroyed);
+    const deadline=check();
+    const closed=once(deadline,'close',{signal:AbortSignal.timeout(2000)});
+    await closed; assert(deadline.destroyed);
+  } finally { emitter.emit('close'); }
+});
+
+function awaitFrame(ws, match) {
+  return new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>{ws.off('message',watch);reject(Error('Expected signaling frame not received'));},2000);
+    function watch(raw){
+      const frame=JSON.parse(raw);
+      if(match(frame)){clearTimeout(timer);ws.off('message',watch);resolve(frame);}
+    }
+    ws.on('message',watch);
+  });
+}
+async function barrier(ws) {
+  const pong=once(ws,'pong',{signal:AbortSignal.timeout(2000)});
+  ws.ping(); await pong;
+}
 test('authenticated audio is scoped to current human seats; ordinary game APIs need no voice service',async () => {
   let now = Math.floor(Date.now()/900000)*900000+1000;
   const env = {VOICE_TURN_URLS:'turn:turn.example.org:3478?transport=udp', VOICE_TURN_SECRET:'isolated-test-not-a-production-secret'};
@@ -91,11 +130,30 @@ test('authenticated audio is scoped to current human seats; ordinary game APIs n
     });
     const [caller,src,callee,dst,tag]=cur.id<gs.id?[ps,cur,qs,gs,'q']:[qs,gs,ps,cur,'p'];
     const payload={type:'media',connectionId:'mc_demo',sdp:{type:'offer',sdp:'v=0\r\nm=audio 9 RTP/SAVPF 111\r\n'}};
-    caller.send(JSON.stringify({type:'OFFER',dst:gb.id,payload})); // no routing between two legitimate but unrelated rooms
-    const delivered=new Promise(ok=>{const watch=raw=>{if(JSON.parse(raw).type==='OFFER'){callee.off('message',watch);ok();}};callee.on('message',watch);});
+    // Cross-room check uses valid caller ordering and two socket barriers,
+    // so rejection is due to membership, not incidental random ID ordering.
+    const [foreignFrom,foreignTo,foreignDest]=cur.id<gb.id?[ps,bs,gb]:[bs,ps,cur];
+    foreignFrom.send(JSON.stringify({type:'OFFER',dst:foreignDest.id,payload}));
+    await barrier(foreignFrom); await barrier(foreignTo);
+    assert.deepEqual(relay,[]);
+    const delivered=awaitFrame(callee,f=>f.type==='OFFER');
     caller.send(JSON.stringify({type:'OFFER',dst:dst.id,src:'browser-supplied',payload}));
     await delivered;
     assert.deepEqual(relay,[[tag,src.id]]);
+    // A normal call cancellation retires this exact pair's signaling state and
+    // allows a later call. A second offer cannot silently replace a live one.
+    const second={...payload,connectionId:'mc_next'};
+    const refused=awaitFrame(caller,f=>f.type==='CANCEL'&&f.payload.connectionId===second.connectionId);
+    caller.send(JSON.stringify({type:'OFFER',dst:dst.id,payload:second}));
+    await refused; await barrier(callee);
+    assert.deepEqual(relay,[[tag,src.id]]);
+    const cancelled=awaitFrame(caller,f=>f.type==='CANCEL'&&f.payload.connectionId===payload.connectionId);
+    callee.send(JSON.stringify({type:'CANCEL',dst:src.id,payload:{type:'media',connectionId:payload.connectionId}}));
+    await cancelled;
+    const resumedOffer=awaitFrame(callee,f=>f.type==='OFFER'&&f.payload.connectionId===second.connectionId);
+    caller.send(JSON.stringify({type:'OFFER',dst:dst.id,payload:second}));
+    await resumedOffer;
+    assert.deepEqual(relay,[[tag,src.id],[tag,src.id]]);
     const closed=once(qs,'close'); const seatLeft=await api('act',{code,round:0,matchId:1,type:'leave',confirmed:true},q.token);
     assert.equal(seatLeft.status,200); await closed;
     assert.equal((await api('voice-ticket',{code},q.token)).status,403);

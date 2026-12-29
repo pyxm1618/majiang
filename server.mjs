@@ -147,7 +147,10 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (voice && u.pathname === '/voice-sdk.js' && req.method === 'GET') {
-      res.writeHead(200, {'Content-Type':'text/javascript;charset=utf-8', 'cache-control':'no-cache',
+      // Only the pinned, version-addressed SDK is immutable. An unversioned
+      // caller keeps the existing revalidation behavior.
+      const cacheControl = u.searchParams.get('v') === '1.5.5' ? 'public,max-age=31536000,immutable' : 'no-cache';
+      res.writeHead(200, {'Content-Type':'text/javascript;charset=utf-8', 'cache-control':cacheControl,
         'x-content-type-options':'nosniff'});
       fs.createReadStream(path.join(here,'node_modules/peerjs/dist/peerjs.min.js')).on('error', () => res.destroy()).pipe(res);
       return;
