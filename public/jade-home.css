@@ -253,3 +253,26 @@
     padding: 3px 8px;
   }
 }
+
+/* The extra returning-seat action must fit above, not behind, the footer. */
+@media (orientation: landscape) {
+  .jade-foyer .jade-home:has(.jade-return) {
+    display: flex;
+    flex-direction: column;
+    bottom: calc(var(--bottom) + 54px);
+  }
+
+  .jade-foyer .jade-home:has(.jade-return) .jade-title {
+    min-height: 0;
+  }
+
+  .jade-foyer .jade-home:has(.jade-return) .jade-modes {
+    flex-shrink: 0;
+  }
+}
+
+@media (orientation: portrait) {
+  .jade-foyer .jade-home:has(.jade-return) {
+    bottom: max(calc(env(safe-area-inset-bottom) + 76px), 8dvh);
+  }
+}
