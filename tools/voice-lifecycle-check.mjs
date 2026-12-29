@@ -122,27 +122,38 @@ try {
   const quit=p=>p.locator('[data-voice=leave]').click();
   const active=p=>p.waitForFunction(()=>document.querySelector('#room-voice-state')?.textContent.startsWith('语音中'),undefined,{timeout:15000});
   // SDK acquisition: timed-out or cancelled attempt must not poison the cache.
-  for(const scenario of ['download-timeout','download-cancel','script-timeout']){
-    const cancel=scenario==='download-cancel', stage=scenario==='script-timeout'?2:1;
+  for(const scenario of ['download-timeout','download-cancel','script-timeout','script-rejoin','script-left','script-error']){
+    const prefetch=scenario.startsWith('download'), stage=prefetch?1:2;
     const p=await page({accelerate:true});
     let loads=0, abortedLoads=0, release;
     p.on('requestfailed',r=>{if(new URL(r.url()).pathname==='/voice-sdk.js')abortedLoads++;});
     const hold=new Promise(ok=>{release=ok;});
     await p.route('**/voice-sdk.js?*',async route=>{
       if(++loads===stage){
-        await Promise.race([hold,new Promise(ok=>setTimeout(ok,3500))]);
+        if(scenario==='script-error'){await route.abort();return;}
+        await Promise.race([hold,new Promise(ok=>setTimeout(ok,5000))]);
       }
       try{await route.continue();}catch{}
     });
     await open(p);await enter(p);
     await p.waitForFunction(()=>window.testTracks.length===1);
     const started=Date.now();while(loads<stage&&Date.now()-started<2000)await new Promise(ok=>setTimeout(ok,20));
-    assert.equal(loads,stage);
-    if(cancel){
+    assert(loads>=stage);
+    if(['download-cancel','script-rejoin','script-left'].includes(scenario)){
       await quit(p);
       assert(await p.evaluate(()=>window.testTracks.every(t=>t.readyState==='ended')));
-      await enter(p);
+      if(scenario==='script-left'){
+        release();
+        await p.waitForFunction(()=>typeof window.Peer==='function');
+        assert(await p.evaluate(()=>!window.testPeers.length&&window.testTracks.every(t=>t.readyState==='ended')));
+      }
+      const rejoining=p.waitForRequest(r=>new URL(r.url()).pathname==='/api/voice-ticket');
+      await enter(p);await rejoining;
     }
+    if(scenario==='script-timeout'){
+      await p.waitForFunction(()=>document.querySelector('#room-voice-state')?.textContent.includes('正在重连'));
+    }
+    if(!prefetch)release();
     try { await active(p); }
     catch(error) {
       console.log('SDK fixture diagnosis',scenario,{loads,abortedLoads,errors,handshake:p.handshake},
@@ -150,14 +161,19 @@ try {
           peers:window.testPeers.length,peerErrors:window.testPeerErrors,tracks:window.testTracks.map(t=>t.readyState)})));
       throw error;
     }
-    assert(loads>stage);
-    if(stage===1)assert(abortedLoads>=1,'obsolete SDK fetch must be cancelled by the browser');
+    if(prefetch){
+      assert(loads>stage);
+      assert(abortedLoads>=1,'obsolete SDK fetch must be cancelled by the browser');
+    }else{
+      assert.equal(loads,scenario==='script-error'?4:2,'one prefetch and one native script per actual attempt');
+      assert.equal(await p.evaluate(()=>window.testPeers.length),1,'only the current session may construct a peer');
+    }
     release();
     await p.waitForTimeout(200);
     assert.equal(await p.evaluate(()=>window.testPeers.filter(p=>p.open).length),1);
     await quit(p);await p.context().close();
   }
-  console.log('PASS: SDK download/ordinary script timeout and explicit cancellation recover under script-src self; stale completion cannot replace current session');
+  console.log('PASS: SDK prefetch cancellation and page-wide single native load across timeout, departure and rejoin; native failure is retryable under script-src self');
   // Body deadline and explicit exit apply to the WHOLE ticket request.
   for(const cancel of [false,true]){
     const p=await page({accelerate:true,bodyFault:'voice-ticket'});

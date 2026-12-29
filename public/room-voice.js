@@ -1,6 +1,7 @@
 // Room-level audio controller. Kept outside the game renderer; a new hand never requests the mic.
 (() => {
   let room = null, session = null, sdk = null, hint = '';
+  let sdkFlight = null; // The page owns the native SDK request; voice sessions only subscribe.
   const sdkURL = '/voice-sdk.js?v=1.5.5'; // Match the pinned dependency and server cache key.
   const controls = '<h2>房间语音</h2><p>仅同房牌友可听见，不录音、不转写。</p><p id="room-voice-state" role="status"></p>' +
     '<div class="doors"><button class="gold" data-voice="join">加入语音（开启麦克风）</button>' +
@@ -34,44 +35,58 @@
       if (pressed !== undefined) b.setAttribute('aria-pressed', String(pressed));
     }
   }
+  async function startSDK(flight) {
+    const {abort, waiters} = flight;
+    function finish(error) {
+      if (sdkFlight !== flight) return;
+      sdkFlight = null;
+      if (flight.tag) {
+        flight.tag.onload = flight.tag.onerror = null;
+        flight.tag.remove();
+      }
+      if (!error) sdk = window.Peer;
+      for (const settle of waiters) settle(error);
+    }
+    try {
+      // The initial request and its body can be cancelled. A real script tag
+      // then executes the pinned, same-origin asset under script-src 'self'.
+      const response = await fetch(sdkURL,{signal:abort.signal,redirect:'error',credentials:'same-origin',cache:'force-cache'});
+      if (!response.ok) throw Error('SDK');
+      await response.arrayBuffer();
+      if (abort.signal.aborted || sdkFlight !== flight) return;
+      const tag = flight.tag = document.createElement('script');
+      tag.src = sdkURL;
+      const previous = window.Peer;
+      tag.onload = () => finish(typeof window.Peer === 'function' && window.Peer !== previous ? null : Error('SDK'));
+      tag.onerror = () => finish(Error('SDK'));
+      document.head.appendChild(tag);
+    } catch (error) { abort.abort(); finish(error); }
+  }
   function loadSDK(signal) {
     if (signal.aborted) return Promise.reject(Error('SDK cancelled'));
     if (sdk) return Promise.resolve(sdk);
+    const existing = sdkFlight;
+    const flight = existing || (sdkFlight = {abort:new AbortController(), tag:null, waiters:new Set()});
     return new Promise((resolve, reject) => {
-      const abort = new AbortController();
-      let tag, settled = false;
-      const cancel = () => finish(Error('SDK cancelled'));
-      const timer = setTimeout(() => finish(Error('SDK timeout')),12000);
-      function finish(error) {
-        if (settled) return;
-        settled = true;
+      const cancel = () => settle(Error('SDK cancelled'));
+      const timer = setTimeout(() => settle(Error('SDK timeout')),12000);
+      function settle(error) {
+        if (!flight.waiters.delete(settle)) return;
         clearTimeout(timer);
         signal.removeEventListener('abort',cancel);
-        abort.abort();
-        if (tag) { tag.onload = tag.onerror = null; tag.remove(); }
-        if (error || signal.aborted) return reject(error || Error('SDK cancelled'));
-        sdk = window.Peer; // Cache only an actually completed, active load.
-        resolve(sdk);
+        if (!flight.waiters.size && !flight.tag && sdkFlight === flight) {
+          sdkFlight = null;
+          flight.abort.abort();
+        }
+        // Removing an in-flight script tag does not cancel its network request.
+        // Leave its native handlers attached, but retain no departed subscribers.
+        // A new session joins this flight until actual load/error.
+        if (error) reject(error);
+        else resolve(sdk);
       }
+      flight.waiters.add(settle);
       signal.addEventListener('abort',cancel,{once:true});
-      // The trusted, versioned same-origin SDK is fetched into HTTP cache
-      // with a cancellable body, then executed by a regular same-origin script
-      // tag (works with script-src 'self'). Even a cache miss in the second step
-      // cannot hold the session's promise beyond the deadline.
-      (async () => {
-        try {
-          const response = await fetch(sdkURL,{signal:abort.signal,redirect:'error',credentials:'same-origin',cache:'force-cache'});
-          if (!response.ok) throw Error('SDK');
-          await response.arrayBuffer();
-          if (settled || abort.signal.aborted) return;
-          tag = document.createElement('script');
-          tag.src = sdkURL;
-          const previousPeer = window.Peer;
-          tag.onload = () => finish(typeof window.Peer === 'function' && window.Peer !== previousPeer ? null : Error('SDK'));
-          tag.onerror = () => finish(Error('SDK'));
-          document.head.appendChild(tag);
-        } catch (error) { finish(error); }
-      })();
+      if (!existing) startSDK(flight);
     });
   }
   function cancelCall(s, call) {
@@ -179,7 +194,9 @@
   function retry(s) {
     if (session !== s || s.retry) return;
     detach(s); micState(s);
-    if (++s.failures > 5) return end('语音连接失败，请重试。打牌不受影响。');
+    if (++s.failures > 5) return end(sdkFlight?.tag
+      ? '语音组件仍在下载，可刷新页面重试。打牌不受影响。'
+      : '语音连接失败，请重试。打牌不受影响。');
     hint = '语音连接中断，正在重连…'; paint();
     s.retry = setTimeout(() => { s.retry = null; dial(s); }, Math.min(8000, 700 * 2**s.failures));
   }
