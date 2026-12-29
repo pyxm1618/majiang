@@ -11,5 +11,9 @@
     "dev": "node server.mjs",
     "test": "node --test test/*.test.mjs",
     "build": "node build.mjs"
+  },
+  "dependencies": {
+    "peerjs": "1.5.5",
+    "ws": "8.23.4"
   }
 }
