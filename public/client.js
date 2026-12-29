@@ -119,20 +119,19 @@ function ginkgo() {
 function lobby() {
   const last = localStorage.getItem(lastRoomKey);
   const resume = !cred && /^\d{6}$/.test(last) && storedSeat(last);
-  app.className = 'foyer';
-  app.innerHTML = `<div class="panorama"></div>${ginkgo()}
- <header><div class="club"><img src="/mark.svg" alt="">榆次麻将</div>${toolsBar()}</header>
- <section class="modes">
-  <h1>雀神之神</h1>
-  <div class="subtitle">四人好友场</div>
-  <button class="plaque create" data-k="createDialog"><strong>创建房间</strong></button>
-  <button class="plaque join" data-k="joinDialog"><strong>加入房间</strong></button>
-  <div class="${resume ? 'return-options' : ''}">
-    ${resume ? `<a class="solo resume" href="?room=${last}">返回牌桌 · ${last}</a>` : ''}
-    <button class="solo" data-k="solo">${icon('tiles')}单人试打</button>
+  app.className = 'foyer jade-foyer';
+  app.innerHTML = `<img class="jade-backdrop" src="/jade-lobby.webp" alt="" width="1672" height="941" fetchpriority="high">
+ <header class="jade-tools" aria-label="首页工具">${toolsBar()}</header>
+ <section class="jade-home" aria-label="游戏大厅">
+  <div class="jade-title"><h1>雀神之神</h1><img src="/jade-title.webp" alt="" width="754" height="285"></div>
+  <div class="jade-modes" aria-label="选择游戏方式">
+   <button class="jade-entry primary" data-k="createDialog"><span>创建房间</span></button>
+   <button class="jade-entry" data-k="joinDialog"><span>加入房间</span></button>
+   <button class="jade-entry" data-k="solo"><span>单人试玩</span></button>
+   ${resume ? `<a class="jade-return" href="?room=${last}">返回牌桌 · ${last}</a>` : ''}
   </div>
  </section>
- <footer><small>仅供娱乐 · 积分不可兑换</small>
+ <footer class="jade-footer"><small>仅供娱乐 · 积分不可兑换</small>
  <div><button data-k="catalog">${icon('tiles')}牌面图鉴</button><button data-k="rules">${icon('rules')}点数表</button></div></footer>`;
 }
 function solo() {

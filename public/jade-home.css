@@ -1,0 +1,255 @@
+/* The approved white-jade entrance only; waiting rooms and tables keep their skins. */
+.jade-foyer {
+  background: #eae5d3;
+  color: #173f2b;
+}
+
+.jade-foyer .jade-backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.jade-foyer .jade-home {
+  position: absolute;
+  left: 2.1%;
+  top: 12.22%;
+  width: 45.1%;
+}
+
+.jade-foyer .jade-title {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 754 / 285;
+  max-height: 31dvh;
+  margin: 0 0 2.65dvh;
+}
+
+.jade-foyer .jade-title img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: left center;
+}
+
+.jade-foyer .jade-title > h1 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.jade-foyer .jade-modes {
+  display: flex;
+  flex-direction: column;
+  gap: 2.4dvh;
+  width: 66.6%;
+  margin-left: 15.4%;
+}
+
+.jade-foyer .jade-entry {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: min(6.6vw, 12dvh);
+  min-height: 44px;
+  padding: 0 8%;
+  color: #16452e;
+  font: 700 clamp(20px, min(3.2vw, 5.8dvh), 54px)/1.2 'Songti SC', STSong, SimSun, serif;
+  letter-spacing: .09em;
+  text-indent: .09em;
+  text-shadow: 0 1px 1px #ffffef;
+  filter: drop-shadow(0 6px 5px #59634a38);
+}
+
+.jade-foyer .jade-entry::before,
+.jade-foyer .jade-entry::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  clip-path: polygon(3% 0, 97% 0, 100% 16%, 100% 84%, 97% 100%, 3% 100%, 0 84%, 0 16%);
+}
+
+.jade-foyer .jade-entry::before {
+  inset: 0;
+  background: linear-gradient(135deg, #fffef0, #d5cfad 48%, #faf5dd 78%, #bdbd98);
+}
+
+.jade-foyer .jade-entry::after {
+  inset: 5px;
+  background:
+    radial-gradient(ellipse at 20% 5%, #fffefa9c, transparent 60%),
+    radial-gradient(ellipse at 80% 100%, #b0c5a329, transparent 70%),
+    linear-gradient(125deg, #fafbed, #f0eedc 45%, #e4e4ca);
+  box-shadow: inset 0 2px 2px #fffff2, inset 0 -2px 3px #989e7040;
+}
+
+.jade-foyer .jade-entry.primary {
+  color: #fff7df;
+  text-shadow: 0 2px 2px #194e33;
+}
+
+.jade-foyer .jade-entry.primary::before {
+  background: linear-gradient(135deg, #b8cf9f, #67906b 40%, #d8dfae 78%, #436c43);
+}
+
+.jade-foyer .jade-entry.primary::after {
+  background:
+    radial-gradient(ellipse at 25% 10%, #c0e4b345, transparent 55%),
+    radial-gradient(ellipse at 65% 100%, #052f262b, transparent 70%),
+    linear-gradient(115deg, #277d51, #2c8958 44%, #125d3b);
+  box-shadow: inset 0 2px 2px #c1e0a662, inset 0 -2px 3px #082f3280;
+}
+
+.jade-foyer .jade-entry:focus-visible,
+.jade-foyer .jade-return:focus-visible {
+  outline: 3px solid #205e3f;
+  outline-offset: 5px;
+}
+
+.jade-foyer .jade-return {
+  align-self: center;
+  padding: 7px 15px;
+  border: 1px solid #6d846987;
+  border-radius: 5px;
+  background: #fff9e6c9;
+  color: #254c34;
+  text-decoration: none;
+  font-size: clamp(13px, 1.2vw, 20px);
+}
+
+.jade-foyer .jade-tools {
+  justify-content: flex-end;
+}
+
+.jade-foyer .jade-tools .tool {
+  width: clamp(32px, 4.1dvh, 44px);
+  border-color: #8597739c;
+  border-radius: 8px;
+  background: linear-gradient(145deg, #fffceddd, #e9e8d7b5);
+  color: #365a3e;
+  box-shadow: 0 2px 4px #5b69482b;
+}
+
+.jade-foyer .jade-tools .tool svg {
+  filter: none;
+}
+
+.jade-foyer .jade-footer {
+  color: #36593f;
+  text-shadow: none;
+}
+
+.jade-foyer .jade-footer button {
+  border-color: #86957773;
+  border-radius: 5px;
+  background: #fffae6b3;
+  color: #36593f;
+  box-shadow: 0 2px 4px #5b694821;
+}
+
+@media (hover: hover) {
+  .jade-foyer .jade-entry:enabled:hover {
+    filter: brightness(1.04) drop-shadow(0 7px 6px #59634a42);
+    transform: translateY(-2px);
+  }
+}
+
+@media (orientation: portrait) {
+  .jade-foyer .jade-backdrop {
+    height: 60%;
+    object-position: 74% top;
+    mask-image: linear-gradient(#000 70%, transparent);
+  }
+
+  .jade-foyer .jade-home {
+    left: 5%;
+    top: auto;
+    bottom: max(calc(env(safe-area-inset-bottom) + 60px), 8dvh);
+    width: 90%;
+  }
+
+  .jade-foyer .jade-title {
+    width: 80%;
+    max-height: none;
+    margin: 0 auto 18px;
+  }
+
+  .jade-foyer .jade-title img {
+    object-position: center;
+  }
+
+  .jade-foyer .jade-modes {
+    gap: 14px;
+    width: min(92%, 420px);
+    margin: 0 auto;
+  }
+
+  .jade-foyer .jade-entry {
+    height: clamp(54px, 7.8dvh, 74px);
+    font-size: clamp(24px, 7vw, 34px);
+  }
+
+  .jade-foyer .jade-return {
+    padding: 5px 12px;
+    font-size: 14px;
+  }
+
+  .jade-foyer .jade-footer {
+    bottom: max(env(safe-area-inset-bottom), 12px);
+    gap: 6px;
+  }
+}
+
+@media (orientation: portrait) and (max-height: 640px) {
+  .jade-foyer .jade-backdrop {
+    height: 45%;
+  }
+
+  .jade-foyer .jade-title {
+    width: 72%;
+    margin-bottom: 12px;
+  }
+
+  .jade-foyer .jade-modes {
+    gap: 10px;
+  }
+
+  .jade-foyer .jade-entry {
+    height: 52px;
+    font-size: 24px;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .jade-foyer .jade-home {
+    left: 8%;
+    top: 6%;
+    width: 37.5%;
+  }
+
+  .jade-foyer .jade-title {
+    max-height: 22dvh;
+    margin-bottom: 4dvh;
+  }
+
+  .jade-foyer .jade-modes {
+    width: 80%;
+    margin-left: 4%;
+  }
+
+  .jade-foyer .jade-footer button {
+    padding: 3px 8px;
+  }
+}
