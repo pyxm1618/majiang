@@ -18,9 +18,10 @@ for (const n of fs.readdirSync(roomDir)) {
     console.error('无法加载本地房间文件', n);
   }
 }
-// Optional so existing no-install/offline launches and the Worker keep working.
+// Installed Node servers offer voice; each seat still explicitly opts in to its microphone.
+// Unknown flag values fail closed. Bare/offline installations continue as game-only.
 let voice;
-if (process.env.VOICE_ENABLED === '1') {
+if (process.env.VOICE_ENABLED === undefined || process.env.VOICE_ENABLED === '1') {
   try {
     fs.accessSync(path.join(here,'node_modules/peerjs/dist/peerjs.min.js'),fs.constants.R_OK);
     const { createVoice } = await import('./voice-server.mjs');

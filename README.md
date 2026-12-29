@@ -12,7 +12,7 @@
 
 好友桌点左上角房号，选择「退出房间」并确认即可离开，无需其他人同意。普通掉线保留座位。中途主动退出会中止本场，不产生结算或罚分；其他牌友留在原房，凑齐四人可重新开场，新成员不继承旧分。已清零的成绩则保留供其他人查看。
 
-好友房可选开通[四人实时语音](docs/room-voice.md)：从入座时即可开麦，不等准备或开局；不录音、不转写。不开启语音不影响原游戏。
+正常安装依赖的 Node 好友房默认提供[四人实时语音](docs/room-voice.md)。入座后就能点「房间语音 → 加入语音（开启麦克风）」，不用等准备。麦克风不会自动开启，可随时关麦、关闭人声或退出语音；不录音、不转写。单人试打和 Worker/D1 没有语音。
 
 ## 从一盘到一圈
 
@@ -28,7 +28,7 @@
 
 ## 先在 Mac 或 Windows 试打
 
-需要 Node.js 22 或更高版本，无需安装项目依赖。Mac 双击 `start-mac.command`，Windows 双击 `start-windows.bat`，或者在项目目录运行 `node server.mjs`。
+需要 Node.js 22 或更高版本。要用好友房语音，先在项目目录执行一次 `npm ci --omit=dev --ignore-scripts` 安装锁定的依赖（以后更新依赖时重跑）；如果只打牌可以不安装。之后 Mac 双击 `start-mac.command`，Windows 双击 `start-windows.bat`，或者在项目目录运行 `node server.mjs`。
 
 1. 本机打开 [单人试打](http://localhost:8787/?solo) 或 [游戏大厅](http://localhost:8787/)。
 2. 同一局域网的朋友打开启动窗口显示的局域网网址。在本机开好友房时，点房号可复制邀请。多网卡时请核对选用的地址是否和朋友互通。不能把 localhost 发给另一台设备。
@@ -47,7 +47,7 @@
 
 本机和局域网地址只能在可达的网络里使用。异地朋友需要共同可访问的游戏网址。以下做法任选一种。
 
-- **已有腾讯云服务器**。将项目放到主机，在项目目录运行 `HOST=127.0.0.1 PORT=8787 node server.mjs`。用已有的 HTTPS 反向代理把整站转到该进程，保留原始 Host、请求头和查询参数，读取超时需长于 6 秒。游戏页面、房号链接和 `/api/` 应使用同一域名。使用单个 Node 进程与持久化数据目录。
+- **已有腾讯云服务器**。将项目放到主机，先在项目目录执行 `npm ci --omit=dev --ignore-scripts`，再运行 `HOST=127.0.0.1 PORT=8787 node server.mjs`。用已有的 HTTPS 反向代理把整站转到该进程，保留原始 Host、请求头和查询参数，读取超时需长于 6 秒。游戏页面、房号链接和 `/api/` 应使用同一域名。使用单个 Node 进程与持久化数据目录。好友房语音还需配置同源 WebSocket 转发，异地使用建议配自己的 STUN 和受认证 TURN；详见[语音部署](docs/room-voice.md)。
 - **家里的 Mac mini**。在家中临时开房可用同一局域网。异地访问也可配合 [Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/concepts/) 等出站隧道，为游戏提供受控的 HTTPS 入口。Mac 本身无须公网 IP。家里休眠、断网或上行拥堵都会影响对局。请勿直接对公网开放开发端口。
 - **Cloudflare Worker 和 D1**。执行 `npm run build`，检查 `dist/server/index.js`，在自己的 D1 上按 [建表 SQL](drizzle/0000_yuci_rooms.sql) 初始化并绑定 `DB`。仓库不包含原站凭证和数据库，`.openai/hosting.json` 中的项目 ID 是示例。Worker 以数据库版本作条件更新。只托管 public 目录无法联机。
 

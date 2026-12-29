@@ -131,9 +131,7 @@ function lobby() {
    <button class="jade-entry" data-k="solo"><span>单人试玩</span></button>
    ${resume ? `<a class="jade-return" href="?room=${last}">返回牌桌 · ${last}</a>` : ''}
   </div>
- </section>
- <footer class="jade-footer"><small>仅供娱乐 · 积分不可兑换</small>
- <div><button data-k="catalog">${icon('tiles')}牌面图鉴</button><button data-k="rules">${icon('rules')}点数表</button></div></footer>`;
+ </section>`;
 }
 function solo() {
   modal(`<h2>单人试打</h2>${visitorCard()}<form id="entry">
