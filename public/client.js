@@ -80,6 +80,7 @@ sheet.onclick = (e) => {
 const symbols = {
   settings:
     'M3 6h4m5 0h9M3 12h10m5 0h3M3 18h3m5 0h10 M12 6a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0 M18 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0 M11 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0',
+  roomVoice: 'M9 5a3 3 0 1 1 6 0v6a3 3 0 0 1-6 0zM5 10v1a7 7 0 0 0 14 0v-1M12 18v4m-4 0h8',
   rules:
     'M12 7C8 4 5 4 2 5v14c3-1 6-1 10 2 4-3 7-3 10-2V5c-3-1-6-1-10 2v14M6 9l2 .6M16 9.6l2-.6M6 13l2 .6M16 13.6l2-.6',
   audio: 'M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8M19 5q7 7 0 14',
@@ -97,7 +98,7 @@ function tool(k, label, sign = k) {
 }
 function toolsBar() {
   const board = state?.game?.scoreboard ? '<button class="tool board-link" data-k="board">记分牌</button>' : '';
-  return `<nav>${board + tool('rules', '点数表') + tool('settings', '牌桌设置') + tool('audio', '声音设置', yuSound.on() ? 'audio' : 'mute')}</nav>`;
+  return `<nav>${board + (state && state.phase !== 'lobby' && window.roomChat?.available ? tool('roomVoice', '房间语音') : '') + tool('rules', '点数表') + tool('settings', '牌桌设置') + tool('audio', '声音设置', yuSound.on() ? 'audio' : 'mute')}</nav>`;
 }
 
 function portrait(i, cl = '') {
@@ -273,7 +274,7 @@ function audioSheet() {
        `<label class="audiofield">${label}<input type="range" id="${k}-slider" min="0" max="100" value="${yuSound.level(k)}"><output>${yuSound.level(k)}</output></label>`,
    )
    .join('')}
- <div class="doors">
+ ${window.roomChat?.available ? '<p>以下只调整游戏声音；同桌人声请在「房间语音」里控制。</p>' : ''}<div class="doors">
  <button class="gold" id="music-toggle">${yuSound.on() ? '全部静音' : '开启声音'}</button></div>`);
   for (const k of ['music', 'fx', 'voice']) {
     const slider = $('#' + k + '-slider');
@@ -312,6 +313,7 @@ function waiting() {
  <aside><h3>雀神之神</h3>
  ${s.roomNotice ? '<p role="status">' + E(s.roomNotice) + '</p>' : ''}
  <dl><dt>人数</dt><dd>${filled} / 4</dd><dt>初始积分</dt><dd>50 点</dd><dt>报听</dt><dd>缺一门</dd><dt>入座</dt><dd>${s.locked ? '凭密码' : '凭房号'}</dd><dt>本场结束</dt><dd>有人清零</dd></dl>
+ ${window.roomChat?.available ? '<button class="glass" data-k="roomVoice">房间语音</button>' : ''}
  <button class="glass" data-k="rules">查看点数表</button></aside>
  </section>
  <div class="doors">${filled < 4 ? '<button class="glass" data-k="share">邀请好友</button>' : ''}
@@ -411,7 +413,7 @@ function result() {
   }
   const panel = $('.next-panel');
   const active = panel.contains(document.activeElement) && document.activeElement.dataset.k;
-  panel.innerHTML = window.JCResult.controls(s);
+  panel.innerHTML = window.JCResult.controls(s) + (window.roomChat?.available ? '<button class="glass" data-k="roomVoice">房间语音</button>' : '');
   if (active) panel.querySelector('[data-k="' + active + '"]')?.focus({ preventScroll: true });
 }
 function render() {
@@ -423,6 +425,7 @@ function render() {
     result();
   } else reset();
   clock();
+  window.roomChat?.paint();
 }
 
 function clock() {
@@ -479,6 +482,7 @@ function accept(v, fresh = false) {
     if ($('#confirm-pass')) closeSheet();
   }
   if (v.token) cred = { token: v.token, code: state.code };
+  window.roomChat?.bind(v.roomVoice && !state.practice ? cred : null);
   if (!before && cred) {
     sessionStorage.setItem(storeKey, JSON.stringify(cred));
     localStorage.setItem(storeKey + '.' + cred.code, JSON.stringify(cred));
@@ -562,6 +566,7 @@ async function poll() {
   }
 }
 function reset() {
+  window.roomChat?.bind(null);
   yuSound.stopSpeech();
   window.JCTable.stop();
   clearTimeout(timer);
@@ -650,6 +655,9 @@ document.addEventListener('click', async (e) => {
   const k = el.dataset.k;
   yuSound.start();
   switch (k) {
+    case 'roomVoice':
+      if (window.roomChat?.available) { modal(window.roomChat.controls); window.roomChat.paint(); }
+      return;
     case 'audio':
       audioSheet();
       return;

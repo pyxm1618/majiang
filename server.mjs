@@ -18,6 +18,15 @@ for (const n of fs.readdirSync(roomDir)) {
     console.error('无法加载本地房间文件', n);
   }
 }
+// Optional so existing no-install/offline launches and the Worker keep working.
+let voice;
+if (process.env.VOICE_ENABLED === '1') {
+  try {
+    fs.accessSync(path.join(here,'node_modules/peerjs/dist/peerjs.min.js'),fs.constants.R_OK);
+    const { createVoice } = await import('./voice-server.mjs');
+    voice = createVoice({lookup: code => cache.get(code)});
+  } catch { console.warn('房间语音未启用：请检查 npm ci 和 ICE 配置。游戏仍可使用。'); }
+}
 // Only the single-process Node server can wake pending reads on a commit.
 // A wait is authenticated and versioned by handleApi before it gets here.
 const watchers = new Map();
@@ -57,10 +66,12 @@ const save = (r) => {
   fs.writeFileSync(p + '.new', JSON.stringify(r), { mode: 0o600 });
   fs.renameSync(p + '.new', p);
   cache.set(r.code, structuredClone(r));
+  voice?.reconcile(r.code);
   notifyPlayers(r.code);
   return true;
 };
 const store = {
+  grantVoice: voice?.grant,
   waitForChange,
   get: (k) => (cache.has(k) ? structuredClone(cache.get(k)) : null),
   insert: (r) => (cache.has(r.code) ? false : save(r)),
@@ -69,6 +80,7 @@ const store = {
     for (const [k, s] of cache)
       if (s.updated < d) {
         cache.delete(k);
+        voice?.reconcile(k);
         fs.rmSync(f(k), { force: true });
       }
   },
@@ -134,6 +146,12 @@ const server = http.createServer(async (req, res) => {
       res.end(Buffer.from(await v.arrayBuffer()));
       return;
     }
+    if (voice && u.pathname === '/voice-sdk.js' && req.method === 'GET') {
+      res.writeHead(200, {'Content-Type':'text/javascript;charset=utf-8', 'cache-control':'no-cache',
+        'x-content-type-options':'nosniff'});
+      fs.createReadStream(path.join(here,'node_modules/peerjs/dist/peerjs.min.js')).on('error', () => res.destroy()).pipe(res);
+      return;
+    }
     const n = u.pathname === '/' ? 'index.html' : u.pathname.slice(1);
     if (!/^[a-zA-Z0-9_.-]+$/.test(n) || n.startsWith('.') || !Object.hasOwn(map, path.extname(n))) {
       res.writeHead(404);
@@ -156,6 +174,7 @@ const server = http.createServer(async (req, res) => {
     res.end('服务器暂不可用');
   }
 });
+voice?.attach(server);
 const arg = (k) => {
   const i = process.argv.indexOf(k);
   return i < 0 ? null : process.argv[i + 1];

@@ -5,7 +5,7 @@ import { randomBelow } from './rules.mjs';
 export const TTL = 12 * 3600 * 1000;
 export async function handleApi(req, store) {
   const json = (value, status = 200) =>
-    new Response(JSON.stringify(value.state ? { ...value, serverTime: Date.now() } : value), {
+    new Response(JSON.stringify(value.state ? { ...value, serverTime: Date.now(), ...(store.grantVoice && !value.state.practice ? {roomVoice:true} : {}) } : value), {
       status,
       headers: {
         'content-type': 'application/json;charset=utf-8',
@@ -66,7 +66,7 @@ export async function handleApi(req, store) {
       }
       return json({ error: '房号繁忙' }, 503);
     }
-    if (!['join', 'act', 'state'].includes(op)) return json({ error: '未知入口' }, 404);
+    if (!['join', 'act', 'state', 'voice-ticket', 'voice-lease'].includes(op)) return json({ error: '未知入口' }, 404);
     const code = get ? u.searchParams.get('code') : b.code;
     if (typeof code !== 'string' || !/^\d{6}$/.test(code)) return json({ error: '请输入六位房号' }, 400);
     for (let retry = 0; retry < 8; retry++) {
@@ -92,6 +92,12 @@ export async function handleApi(req, store) {
       const t = req.headers.get('authorization')?.replace(/^Bearer /, '');
       const i = t && r.seats.findIndex((p) => p && !p.bot && p.token === t);
       if (!Number.isInteger(i) || i < 0) return json({ error: '本机没有这个座位的凭证' }, 403);
+      if (op === 'voice-ticket' || op === 'voice-lease') {
+        if (!store.grantVoice || r.practice) return json({error:'此房间未启用语音'}, 404);
+        if (op === 'voice-lease' && typeof b.peer !== 'string') return json({error:'缺少语音连接编号'},400);
+        const grant = store.grantVoice(code, t, op === 'voice-lease' ? b.peer : undefined);
+        return json(grant, grant.status || 200);
+      }
       let changed = migrateRoom(r, now);
       const between = r.phase === 'result' && r.game.continueAt != null;
       if (get && between && now >= r.game.continueAt) {

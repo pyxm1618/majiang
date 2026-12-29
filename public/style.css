@@ -176,3 +176,6 @@ aside .glass{font-size:clamp(12px,1.2vw,20px);padding:.3em}
 .return-options .resume{color:#ffe2a0;text-decoration:none;background:linear-gradient(#75452d,#412734)}
 @media(orientation:portrait){.return-options .solo{font-size:clamp(12px,3.5vw,19px)}}
 @media(orientation:landscape) and (max-height:500px){.return-options .solo{padding:.6em;font-size:clamp(11px,3vh,15px)}.return-options svg{display:none}}
+
+/* A visible open microphone even when the voice sheet is closed. */
+[data-k="roomVoice"].voice-live{color:#b5f6d3;border-color:#65bc91}
