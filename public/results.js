@@ -112,7 +112,7 @@
     </section>`;
   }
 
-  function controls(s) {
+  function controls(s, roomVoice = false) {
     const g = s.game, w = g.result;
     const done = s.matchFinal, complete = s.seats.every(Boolean);
     const ready = s.seats[s.seat]?.ready;
@@ -122,6 +122,7 @@
       return `<footer class="final-actions">
         <small role="status">${status}</small>
         <button class="glass" data-k="leave">返回大厅</button>
+        ${roomVoice ? '<button class="glass" data-k="roomVoice">房间语音</button>' : ''}
         ${complete ? `<button class="gold" data-k="rematch" data-on="${!ready}">${ready ? '取消准备' : '准备新一场'}</button>` : ''}
       </footer>`;
     }

@@ -413,7 +413,8 @@ function result() {
   }
   const panel = $('.next-panel');
   const active = panel.contains(document.activeElement) && document.activeElement.dataset.k;
-  panel.innerHTML = window.JCResult.controls(s) + (window.roomChat?.available ? '<button class="glass" data-k="roomVoice">房间语音</button>' : '');
+  const roomVoice = !!window.roomChat?.available;
+  panel.innerHTML = window.JCResult.controls(s,roomVoice) + (roomVoice && !s.matchFinal ? '<button class="glass" data-k="roomVoice">房间语音</button>' : '');
   if (active) panel.querySelector('[data-k="' + active + '"]')?.focus({ preventScroll: true });
 }
 function render() {

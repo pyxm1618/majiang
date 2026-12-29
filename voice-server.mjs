@@ -95,9 +95,25 @@ export function createVoice({lookup, env = process.env, now = Date.now}) {
     // Signaling is bounded to one audio call per pair. Ignore packets for stale calls.
     const caller = v.id < other.id ? v : other;
     const callee = caller === v ? other : v;
-    if (m.type === 'OFFER' ? caller !== v : caller.calls.get(callee.id) !== p.connectionId) return;
-    if (m.type === 'ANSWER' && v !== callee) return;
+    const active = caller.calls.get(callee.id);
     const payload = {type:'media', connectionId:p.connectionId};
+    if (m.type === 'OFFER') {
+      if (caller !== v) return;
+      // Do not replace an existing pair behind the other player's back.
+      // Reject a second call without disturbing the accepted one.
+      if (active) {
+        if (active !== p.connectionId) send(v, {type:'CANCEL', src:other.id, payload});
+        return;
+      }
+    } else {
+      if (active !== p.connectionId) return;
+      if (m.type === 'CANCEL') {
+        caller.calls.delete(callee.id);
+        send(other, {type:'CANCEL', src:v.id, payload});
+        return;
+      }
+      if (m.type === 'ANSWER' && v !== callee) return;
+    }
     if (m.type === 'CANDIDATE') {
       if (typeof p.candidate?.candidate !== 'string' || p.candidate.candidate.length > 2048) return;
       const {candidate, sdpMid, sdpMLineIndex, usernameFragment} = p.candidate;
@@ -118,7 +134,17 @@ export function createVoice({lookup, env = process.env, now = Date.now}) {
   }
   function attach(server) {
     server.on('upgrade', (req, socket, head) => {
-      const deny = () => { socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'); };
+      // HTTP has handed ownership of this raw socket to the upgrade listener.
+      // Handle its errors and bound the handshake lifetime before reading input.
+      const onError = () => socket.destroy();
+      socket.on('error',onError);
+      const deadline = setTimeout(() => socket.destroy(),1000);
+      deadline.unref();
+      const clearDeadline = () => clearTimeout(deadline);
+      socket.once('close',clearDeadline);
+      const deny = () => {
+        if (!socket.destroyed) socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n', () => socket.destroy());
+      };
       let u;
       try { u = new URL(req.url, 'http://voice.invalid'); } catch { return deny(); }
       const origin = req.headers.origin, host = req.headers.host;
@@ -127,6 +153,10 @@ export function createVoice({lookup, env = process.env, now = Date.now}) {
       if (!v || u.searchParams.get('token') !== v.ticket || !valid(v)) return deny();
       pending.delete(v.id);
       wss.handleUpgrade(req, socket, head, ws => {
+        // ws owns transport errors after a successful handshake.
+        clearDeadline();
+        socket.off('close',clearDeadline);
+        socket.off('error',onError);
         Object.assign(v, {ws, expires:now()+lifetime, window:now(), count:0, alive:true, calls:new Map()});
         delete v.ticket;
         live.set(v.id,v);

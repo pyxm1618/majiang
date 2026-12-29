@@ -139,6 +139,8 @@ test('清零时需明确原桌重开，席位已离开就不能再准备；荒�
   s.game.result.after = [50, 50, 0, 100];
   s.game.ruling.nextDealer = null;
   assert.match(ui.controls(s), /准备新一场/);
+  assert.match(ui.controls(s,true), /<footer class="final-actions">[\s\S]*data-k="roomVoice"[\s\S]*<\/footer>/);
+  assert.doesNotMatch(ui.controls(s), /data-k="roomVoice"/);
   s.seats[1] = null;
   assert.match(ui.controls(s), /已离开/);
   assert.doesNotMatch(ui.controls(s), /data-k="rematch"/);

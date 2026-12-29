@@ -507,7 +507,8 @@
 .final-board small{font:.75em sans-serif;margin-left:.35em;color:#d9cfb6}
 .final-board strong{font:bold clamp(38px,min(8vw,14dvh),96px)/1.15 system-ui,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.05em}
 .final-board .gain{color:#f7d199}.final-board .loss{color:#bcd9dc}.final-board .even{color:#eee9db}
-.final-actions{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:.6rem}
+.final-match .next-panel{width:min(94vw,56rem)}
+.final-actions{position:static;display:flex;flex-direction:row;flex-wrap:wrap;justify-content:center;align-items:center;gap:.6rem}
 .final-actions small{flex-basis:100%;text-align:center;color:#d5d7c8}
 .final-actions button{min-height:44px;font-size:clamp(14px,2.2dvh,20px)}
 @media (max-width:520px) and (orientation:portrait){.final-board ul{grid-template-columns:repeat(2,minmax(0,1fr))}.final-board li{border-bottom:0}.final-board strong{font-size:clamp(40px,13vw,68px)}}
