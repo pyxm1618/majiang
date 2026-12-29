@@ -111,6 +111,14 @@ test('authenticated audio is scoped to current human seats; ordinary game APIs n
     assert.equal((await api('voice-lease',{code,peer:cur.id},replacement.token)).status,403);
     assert.equal((await api('voice-lease',{code,peer:cur.id},p.token)).status,200);
     const wasClosed=once(ps,'close'); ps.close(); await wasClosed;
+    // The client close event can precede the server's close callback. Wait for
+    // the server's actual retirement boundary before expecting a fresh ticket.
+    let oldLease=await lease(p);
+    for(let attempt=0;oldLease.status===200 && attempt<100;attempt++){
+      await new Promise(ok=>setTimeout(ok,10));
+      oldLease=await lease(p);
+    }
+    assert.equal(oldLease.status,403);
     const resumed=await grant(p);
     assert.notEqual(resumed.id,cur.id); assert.equal(quota(resumed),quota(cur));
     assert.equal((await api('voice-lease',{code,peer:cur.id},p.token)).status,403);
