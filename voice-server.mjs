@@ -6,7 +6,7 @@ import { TTL } from './app-api.mjs';
 
 const fresh = () => randomBytes(18).toString('hex');
 const lifetime = 45 * 60_000;
-export function voiceIce(env, peer, now) {
+export function voiceIce(env, quotaIdentity, now) {
   const parse = (value, prefix) => {
     const urls = (value || '').split(',').map(s => s.trim()).filter(Boolean);
     if (urls.some(url => !prefix.test(url) || /[\s@\/]/.test(url))) throw Error('Invalid voice ICE URL');
@@ -17,7 +17,10 @@ export function voiceIce(env, peer, now) {
   const result = stun.length ? [{urls: stun}] : [];
   if (turn.length) {
     if (!env.VOICE_TURN_SECRET || env.VOICE_TURN_SECRET.length < 32) throw Error('Missing voice TURN secret (32+ chars)');
-    const username = Math.floor(now / 1000) + 3600 + ':' + peer;
+    // Coturn accounts REST credentials by the persistent part after the timestamp.
+    // Use fixed 15-minute issuance windows: identical requests cannot mint fresh
+    // credentials or slide expiration; every issued credential has 45-60 min left.
+    const username = (Math.floor(now / 900000) + 4) * 900 + ':' + quotaIdentity;
     result.push({urls: turn, username, credential: createHmac('sha1', env.VOICE_TURN_SECRET).update(username).digest('base64')});
   }
   return result;
@@ -27,6 +30,16 @@ export function createVoice({lookup, env = process.env, now = Date.now}) {
   voiceIce(env, 'config-check', now());
   const wss = new WebSocketServer({noServer: true, maxPayload: 32768, perMessageDeflate: false});
   const pending = new Map(), live = new Map();
+  function seatIce(code, seat) {
+    // Use the stable, authenticated occupancy identity, not PeerJS connection IDs
+    // or the displayed East/South/West/North index (which changes on rematch).
+    // Domain-separated HMAC prevents disclosing either the room code or bearer.
+    const subject = env.VOICE_TURN_SECRET
+      ? createHmac('sha256', env.VOICE_TURN_SECRET)
+        .update(JSON.stringify(['yuci-room-voice-quota-v1', code, seat])).digest('hex')
+      : '';
+    return voiceIce(env, subject, now());
+  }
   function authorized(v) {
     const room = lookup(v.code);
     return room && !room.practice && room.phase !== 'closed' && now() - room.updated <= TTL &&
@@ -41,14 +54,14 @@ export function createVoice({lookup, env = process.env, now = Date.now}) {
       if (!current || current.code !== code || current.seat !== seat)
         return {status:403,error:'语音连接已失效'};
       current.expires = now() + lifetime;
-      return {iceServers:voiceIce(env,current.id,now())};
+      return {iceServers:seatIce(current.code,current.seat)};
     }
     if (members(code).some(p => p.seat === seat))
       return {status: 409, error: '该座位的语音已在另一窗口连接'};
     // At most one unused ticket per actual seat; no global public discovery.
     for (const [id,p] of pending) if (p.expires <= now() || (p.code === code && p.seat === seat)) pending.delete(id);
     pending.set(v.id, v);
-    return {id: v.id, ticket: v.ticket, iceServers: voiceIce(env, v.id, now())};
+    return {id: v.id, ticket: v.ticket, iceServers: seatIce(v.code,v.seat)};
   }
   function send(v, message) {
     if (v.ws.readyState === WebSocket.OPEN && v.ws.bufferedAmount < 128 * 1024) v.ws.send(JSON.stringify(message));

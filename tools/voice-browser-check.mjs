@@ -11,8 +11,12 @@ const {chromium} = require(process.env.PLAYWRIGHT_CORE_PATH || 'playwright-core'
 const relay = process.argv.includes('--relay');
 if (relay && !(process.env.VOICE_TURN_SECRET && process.env.VOICE_TURN_URLS)) throw Error('Configure a test-only TURN instance');
 const data = await mkdtemp(join(tmpdir(),'yuci-voice-e2e-'));
-const server = spawn(process.execPath,[new URL('../server.mjs',import.meta.url).pathname],{env:{...process.env,
-  PORT:'0', HOST:'127.0.0.1', YUCI_DATA:data, VOICE_ENABLED:'1'},stdio:['ignore','pipe','pipe']});
+// The relay run also crosses an issuance window, using a test-only clock and
+// compressed client renew timer. Real production code contains no test clock.
+const preload = "const wall=Date.now; let offset=-900000; Date.now=()=>wall()+offset; process.on('message',m=>{if(m==='advance-voice-clock'){offset=0;process.send('clock-advanced')}});";
+const server = spawn(process.execPath,[...(relay?['--import','data:text/javascript,'+encodeURIComponent(preload)]:[]),
+  new URL('../server.mjs',import.meta.url).pathname],{env:{...process.env,
+  PORT:'0', HOST:'127.0.0.1', YUCI_DATA:data, VOICE_ENABLED:'1'},stdio:['ignore','pipe','pipe','ipc']});
 let browser;
 try {
   const url = await new Promise((ok,no) => {
@@ -27,6 +31,13 @@ try {
     await ctx.grantPermissions(['microphone'],{origin:url});
     const p = await ctx.newPage();
     p.on('pageerror',e=>errors.push(e.message));
+    if(relay) await p.route('**/room-voice.js',async route=>{
+      const response=await route.fetch();
+      const original=await response.text();
+      // Exercise the actual renew handler without waiting 30 real minutes.
+      assert(original.includes('30*60_000'));
+      await route.fulfill({response,body:original.replaceAll('30*60_000','10000')});
+    });
     await p.addInitScript(force => {
       const Base = window.RTCPeerConnection;
       window.pcs=[]; window.testTracks=[]; window.gumCount=0;
@@ -82,6 +93,34 @@ try {
     return inputs.length===3 && inputs.every(v=>v?.totalAudioEnergy>0);
   })));
   console.log(relay?'TURN':'P2P', '4 seats / 6 two-way connections / 12 non-silent receiver streams:', JSON.stringify((await Promise.all(pages.map(stats))).flat()));
+  if(relay) {
+    for(const p of pages) await p.evaluate(()=>{
+      window.beforeRenew=window.pcs.filter(pc=>pc.connectionState==='connected').map(pc=>({
+        pc, username:pc.getConfiguration().iceServers.find(i=>i.username).username
+      }));
+    });
+    const changed=once(server,'message'); server.send('advance-voice-clock');
+    assert.equal((await changed)[0],'clock-advanced');
+    await Promise.all(pages.map(p=>p.waitForFunction(()=>window.beforeRenew.length===3 &&
+      window.beforeRenew.every(({pc,username})=>{
+        const next=pc.getConfiguration().iceServers.find(i=>i.username)?.username;
+        return pc.connectionState==='connected' && next && username!==next && username.split(':')[1]===next.split(':')[1];
+      }),undefined,{timeout:35000})));
+    await Promise.all(pages.map(p=>linked(p,3)));
+    // Verify fresh media after (not merely accumulated stats from before) renewal.
+    for(const p of pages) await p.evaluate(async()=>{
+      window.afterRenew=await Promise.all(window.beforeRenew.map(async ({pc})=>({
+        pc,samples:[...(await pc.getStats()).values()].find(s=>s.type==='inbound-rtp' && s.kind==='audio').totalSamplesReceived
+      })));
+    });
+    await Promise.all(pages.map(p=>p.waitForFunction(async()=>{
+      const advanced=await Promise.all(window.afterRenew.map(async ({pc,samples})=>
+        pc.connectionState==='connected' &&
+        [...(await pc.getStats()).values()].some(s=>s.type==='inbound-rtp' && s.kind==='audio' && s.totalSamplesReceived>samples)));
+      return advanced.length===3 && advanced.every(Boolean);
+    },undefined,{timeout:10000})));
+    console.log('PASS: actual 12 active relay sender/receiver legs receive fresh audio after credential timestamp rollover and retain seat quota identities');
+  }
   const a=pages[0]; await a.locator('[data-k=roomVoice]').first().click();
   await a.locator('[data-voice=mic]').click(); assert(await a.evaluate(()=>window.testTracks.every(t=>!t.enabled)));
   await a.locator('[data-voice=speaker]').click(); assert(await a.evaluate(()=>[...document.querySelectorAll('audio')].filter(a=>a.srcObject).every(a=>a.muted)));
