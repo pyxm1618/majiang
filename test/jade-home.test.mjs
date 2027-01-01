@@ -10,6 +10,7 @@ import path from 'node:path';
 
 const read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
 const client = read('public/client.js');
+const toolbar = client.slice(client.indexOf('function tool('), client.indexOf('function portrait('));
 const lobby = client.slice(client.indexOf('function lobby()'), client.indexOf('\nfunction solo()'));
 
 function renderHome(last = null, saved = null) {
@@ -18,10 +19,10 @@ function renderHome(last = null, saved = null) {
     app, cred: null, lastRoomKey: 'last-room',
     localStorage: { getItem: () => last },
     storedSeat: () => saved,
-    toolsBar: () => '<nav><button data-k="audio">声音设置</button></nav>',
+    state: null, yuSound: { on: () => true },
     icon: () => '<svg></svg>',
   };
-  runInNewContext(lobby + '\nlobby();', context);
+  runInNewContext(toolbar + lobby + '\nlobby();', context);
   return app;
 }
 
@@ -35,8 +36,10 @@ test('白玉鸣雀首页使用独立插画与标题素材，三个真实按钮�
     assert.match(app.innerHTML, new RegExp('<button[^>]+data-k="' + action + '"><span>' + label + '</span></button>'));
   assert.doesNotMatch(app.innerHTML, /class="panorama"|class="ginkgo"|jade-return/);
   assert.match(app.innerHTML, /data-k="audio"/);
-  assert.match(app.innerHTML, /data-k="catalog"/);
-  assert.match(app.innerHTML, /data-k="rules"/);
+  assert.doesNotMatch(app.innerHTML, /<footer|仅供娱乐|积分不可兑换|牌面图鉴|data-k="catalog"/);
+  // The upper toolbar still has exactly one rules button; no duplicate below it.
+  assert.equal((app.innerHTML.match(/data-k="rules"/g) || []).length, 1);
+  assert.match(app.innerHTML, /<header[^>]*>[\s\S]*?data-k="rules"[\s\S]*?<\/header>/);
 });
 
 test('新首页保留最近牌桌回座入口，不把无凭证或非法房号显示为可恢复', () => {

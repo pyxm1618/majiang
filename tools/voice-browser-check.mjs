@@ -14,9 +14,12 @@ const data = await mkdtemp(join(tmpdir(),'yuci-voice-e2e-'));
 // The relay run also crosses an issuance window, using a test-only clock and
 // compressed client renew timer. Real production code contains no test clock.
 const preload = "const wall=Date.now; let offset=-900000; Date.now=()=>wall()+offset; process.on('message',m=>{if(m==='advance-voice-clock'){offset=0;process.send('clock-advanced')}});";
+// Exercise the deployment default, not an inherited operator override.
+const env = {...process.env, PORT:'0', HOST:'127.0.0.1', YUCI_DATA:data};
+delete env.VOICE_ENABLED;
+if (!relay) { delete env.VOICE_STUN_URLS; delete env.VOICE_TURN_URLS; delete env.VOICE_TURN_SECRET; }
 const server = spawn(process.execPath,[...(relay?['--import','data:text/javascript,'+encodeURIComponent(preload)]:[]),
-  new URL('../server.mjs',import.meta.url).pathname],{env:{...process.env,
-  PORT:'0', HOST:'127.0.0.1', YUCI_DATA:data, VOICE_ENABLED:'1'},stdio:['ignore','pipe','pipe','ipc']});
+  new URL('../server.mjs',import.meta.url).pathname],{env,stdio:['ignore','pipe','pipe','ipc']});
 let browser;
 try {
   const url = await new Promise((ok,no) => {

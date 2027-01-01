@@ -4,6 +4,8 @@
   'use strict';
   const defaults = { music: 36, fx: 79, voice: 90 };
   let enabled = localStorage.getItem('yuci.audio') !== 'off';
+  let musicBuffer = null, musicSource = null, musicRequest = null, musicOffset = 0, musicStartedAt = 0;
+  let resumeFailed = false, resumeRequestedAt = null;
   let context,
     track,
     foley,
@@ -97,7 +99,7 @@
     return volume;
   }
   function adjust() {
-    if (!context) return;
+    if (!context || context.state === 'closed') return;
     const audible = enabled && !document.hidden;
     for (const [node, amount] of [
       [track, level('music') * (speaking ? 0.003 : 0.007)],
@@ -113,23 +115,28 @@
     pending.length = 0;
     if (!speaking) return;
     speaking.onended = null;
-    speaking.stop();
+    try { speaking.stop(); } catch {}
+    speaking.disconnect?.();
     speaking = null;
     adjust();
   }
   function loadVoice() {
     if (recordings || loadingVoice || !level('voice')) return;
-    loadingVoice = decode('mandarin-v2')
+    const owner = context;
+    loadingVoice = decode('mandarin-v2', owner)
       .then(buffer => {
+        if (context !== owner) return;
         if (Object.values(clips).some(([offset, length]) => offset + length > buffer.duration))
           throw Error('普通话报牌文件不完整');
         recordings = buffer;
       })
       .catch(() => {
+        if (context !== owner) return;
         pending.length = 0;
         toast('普通话报牌未加载，下次操作时重试');
       })
       .finally(() => {
+        if (context !== owner) return;
         loadingVoice = null;
         readNext();
       });
@@ -145,7 +152,7 @@
     readNext();
   }
   function readNext() {
-    if (!recordings || speaking || !pending.length || context.state !== 'running') return;
+    if (!recordings || speaking || !pending.length || context?.state !== 'running') return;
     if (!enabled || document.hidden || !level('voice')) return;
     const { call, fx } = pending.shift();
     const [offset, length] = clips[call];
@@ -163,10 +170,88 @@
     src.start(context.currentTime, offset, length);
     if (fx) click(fx);
   }
-  async function decode(name) {
-    const response = await fetch('/' + name + '.mp3');
+  async function decode(name, owner = context, signal) {
+    const response = await fetch('/' + name + '.mp3', signal ? {signal} : undefined);
     if (!response.ok) throw Error('无法读取音轨 ' + name);
-    return context.decodeAudioData(await response.arrayBuffer());
+    return owner.decodeAudioData(await response.arrayBuffer());
+  }
+  function cancelMusicRequest() {
+    const current = musicRequest;
+    musicRequest = null;
+    current?.controller.abort();
+  }
+  function stopMusic() {
+    if (!musicSource) return;
+    const source = musicSource;
+    if (musicBuffer && context)
+      musicOffset = (musicOffset + Math.max(0, context.currentTime - musicStartedAt)) % musicBuffer.duration;
+    musicSource = null;
+    source.onended = null;
+    try { source.stop(); } catch {}
+    source.disconnect?.();
+  }
+  function installMusic(owner) {
+    if (musicSource || context !== owner || owner.state === 'closed' || !enabled || document.hidden || !musicBuffer) return;
+    let source;
+    try {
+      source = owner.createBufferSource();
+      source.buffer = musicBuffer;
+      source.loop = true;
+      source.connect(track);
+      musicSource = source;
+      musicStartedAt = owner.currentTime;
+      source.onended = () => {
+        if (musicSource !== source || context !== owner) return;
+        musicSource = null;
+        source.disconnect?.();
+        if (owner.state === 'closed') return;
+        // A looping source should not end on its own. Keep the soundtrack
+        // cached so the next actual tap can restore it.
+        if (enabled && !document.hidden) toast('配乐已暂停，请点击牌桌重试');
+      };
+      source.start(musicStartedAt, musicOffset);
+    } catch {
+      musicSource = null;
+      if (source) {
+        source.onended = null;
+        source.disconnect?.();
+      }
+      toast('配乐已暂停，请点击牌桌重试');
+    }
+  }
+  function ensureMusic() {
+    if (!context || context.state === 'closed' || !enabled || document.hidden || musicSource || musicRequest) return;
+    const owner = context;
+    if (musicBuffer) { installMusic(owner); return; }
+    const controller = new AbortController();
+    const signal = controller.signal;
+    const request = { controller, owner };
+    musicRequest = request;
+    const deadline = typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(12000) : null;
+    const expire = () => controller.abort();
+    const timer = deadline ? null : setTimeout(expire, 12000);
+    deadline?.addEventListener('abort', expire, { once: true });
+    // Bound the entire fetch/read/decode path. Audio decoding itself cannot
+    // be aborted, but a late completion must not occupy the next tap's slot.
+    let cancel;
+    const aborted = new Promise((_, reject) => {
+      cancel = () => reject(Error('配乐加载超时或取消'));
+      signal.addEventListener('abort', cancel, { once: true });
+    });
+    Promise.race([decode('festival', owner, signal), aborted]).then(buffer => {
+      if (musicRequest !== request || context !== owner) return;
+      musicRequest = null;
+      musicBuffer = buffer;
+      installMusic(owner);
+    }).catch(() => {
+      if (musicRequest !== request) return;
+      musicRequest = null;
+      if (enabled && !document.hidden) toast('配乐未加载，请点击牌桌重试');
+    }).finally(() => {
+      signal.removeEventListener('abort', cancel);
+      deadline?.removeEventListener('abort', expire);
+      if (timer !== null) clearTimeout(timer);
+    });
   }
   const recoveryDelays = [250, 900, 1800];
   let lastError = -Infinity, attempts = 0, recoveryTimer = null;
@@ -180,22 +265,41 @@
       return;
     }
     // Chrome dispatches the output error before suspending the context.
-    // Allow a device to recover without creating duplicate music sources.
     recoveryTimer = setTimeout(() => {
       recoveryTimer = null;
-      if (enabled && !document.hidden && context.state === 'suspended') start();
+      if (enabled && !document.hidden && context?.state !== 'running') start();
     }, recoveryDelays[attempts++]);
   }
-  function start() {
+  function replaceOutput() {
+    const old = context;
+    stopSpeech();
+    stopMusic();
+    cancelMusicRequest();
+    if (recoveryTimer !== null) { clearTimeout(recoveryTimer); recoveryTimer = null; }
+    attempts = 0;
+    lastError = -Infinity;
+    loadingVoice = null;
+    context = null;
+    resumeFailed = false;
+    resumeRequestedAt = null;
+    if (old && old.state !== 'closed') old.close().catch(() => {});
+  }
+  function start(event) {
     if (!enabled || document.hidden) return;
+    const resumeStalled = resumeRequestedAt !== null && performance.now() - resumeRequestedAt >= 2200;
+    if (context?.state === 'closed' ||
+        (event?.isTrusted && (resumeFailed || resumeStalled) && context?.state !== 'running'))
+      replaceOutput();
     if (!context) {
       const Audio = window.AudioContext || window.webkitAudioContext;
       if (!Audio) {
         toast('当前浏览器不支持牌桌音效');
         return;
       }
-      context = new Audio();
-      context.addEventListener('error', recoverOutput);
+      try { context = new Audio(); }
+      catch { toast('设备音频已暂停，请点击牌桌重试'); return; }
+      const owner = context;
+      context.addEventListener('error', () => { if (context === owner) recoverOutput(); });
       track = context.createGain();
       foley = context.createGain();
       voice = context.createGain();
@@ -203,31 +307,39 @@
       foley.connect(context.destination);
       voice.connect(context.destination);
       adjust();
-      loading = decode('tiles').catch(() => {
-        toast('牌声未加载，请刷新后重试');
+      loading = decode('tiles', owner).catch(() => {
+        if (context === owner) toast('牌声未加载，请刷新后重试');
         return null;
       });
-      accents = decode('chimes').catch(() => {
-        toast('动作声未加载，请刷新后重试');
+      accents = decode('chimes', owner).catch(() => {
+        if (context === owner) toast('动作声未加载，请刷新后重试');
         return null;
       });
-      dice = decode('dice').catch(() => {
-        toast('骰子声未加载，请刷新');
+      dice = decode('dice', owner).catch(() => {
+        if (context === owner) toast('骰子声未加载，请刷新');
         return null;
       });
-      decode('festival')
-        .then((buffer) => {
-          const music = context.createBufferSource();
-          music.buffer = buffer;
-          music.loop = true;
-          music.connect(track);
-          music.start();
-        })
-        .catch(() => toast('配乐未加载，请刷新后重试'));
     }
+    const owner = context;
+    ensureMusic();
     loadVoice();
-    if (context.state === 'running') readNext();
-    else context.resume().then(readNext).catch(() => toast('请点击声音设置恢复播放'));
+    if (owner.state === 'running') {
+      resumeFailed = false;
+      resumeRequestedAt = null;
+      readNext();
+    } else {
+      resumeRequestedAt ??= performance.now();
+      owner.resume().then(() => {
+        if (context !== owner) return;
+        resumeFailed = false;
+        resumeRequestedAt = null;
+        readNext();
+      }).catch(() => {
+        if (context !== owner) return;
+        resumeFailed = true;
+        if (enabled && !document.hidden) toast('请点击牌桌或声音设置恢复播放');
+      });
+    }
   }
   function play(buffer, name, delay = 0, rate = 1) {
     const [offset, duration, gain] = segments[name],
@@ -244,10 +356,10 @@
   }
   function click(type) {
     if (!enabled || !context || document.hidden || !level('fx')) return;
-    const request = performance.now();
+    const request = performance.now(), owner = context;
     if (['diceA', 'diceB', 'fetch', 'raise'].includes(type)) {
       dice.then((buffer) => {
-        if (buffer && enabled && !document.hidden && performance.now() - request < 420)
+        if (buffer && context === owner && enabled && !document.hidden && performance.now() - request < 420)
           play(
             buffer,
             type === 'fetch' ? ['fetch', 'fetch2', 'fetch3', 'fetch'][packNumber++ % 4] : type,
@@ -260,12 +372,12 @@
     const extra = { deal: 'ready', ting: 'listen', gang: 'sweep', win: 'victory', peng: 'knock', ready: 'ready' }[type];
     if (extra)
       accents.then((buffer) => {
-        if (buffer && enabled && !document.hidden && performance.now() - request < 600)
+        if (buffer && context === owner && enabled && !document.hidden && performance.now() - request < 600)
           play(buffer, extra, type === 'win' ? 0.72 : type === 'deal' ? 0.65 : 0.05);
       });
     if (type === 'ready') return;
     loading.then((buffer) => {
-      if (!buffer || !enabled || document.hidden || performance.now() - request > 350) return;
+      if (!buffer || context !== owner || !enabled || document.hidden || performance.now() - request > 350) return;
       if (type === 'wood') type = ['wood', 'drop', 'crack'][lastKnock++ % 3];
       if (type === 'win') {
         // Let the first syllable land before the hand goes down.
@@ -290,17 +402,27 @@
     enabled = !enabled;
     localStorage.setItem('yuci.audio', enabled ? 'on' : 'off');
     if (enabled) start();
-    else stopSpeech();
+    else { stopSpeech(); stopMusic(); cancelMusicRequest(); }
     adjust();
     return enabled;
   }
   window.yuSound = { start, click, level, stopSpeech, speak, event, on: () => enabled, toggle };
-  document.addEventListener('pointerdown', start, { once: true });
+  // Every actual tap can recover output; the single-flight loader and
+  // source ownership prevent duplicate tracks on repeated taps.
+  document.addEventListener('pointerdown', start);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       stopSpeech();
-      if (context) context.suspend().catch(adjust);
+      if (context && context.state!=='closed') {
+        const owner = context;
+        owner.suspend().then(() => {
+          // On a rapid return, a previously queued suspend may finish
+          // after the visible handler. Reconcile the latest visibility.
+          if (context === owner && !document.hidden && enabled)start();
+        }).catch(adjust);
+      }
     } else if (context && enabled) start();
     adjust();
   });
+  window.addEventListener?.('pageshow',()=>{if (context && enabled && !document.hidden)start()});
 })();

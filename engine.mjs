@@ -167,6 +167,7 @@ function previousHand(r) {
   if (!g?.result) return null;
   return {
     round: r.round, dealer: g.dealer, kongs: g.kongs,
+    circle: g.circle, circleEnd: !!g.circleEnd,
     result: g.result, ruling: roundRuling(g),
     players: g.players.map((p) => ({ ting: p.ting })),
   };
@@ -175,6 +176,7 @@ function previousHand(r) {
 export function start(r, now = stamp(), rand = randomBelow) {
   if (r.phase !== 'lobby' && r.phase !== 'result') fail('牌桌状态已变化');
   const continuing = r.phase === 'result' && r.game.continueAt != null && now >= r.game.continueAt;
+  if (r.phase === 'result' && !continuing) fail('本盘自动接续，请等下一盘掷骰');
   if (r.seats.length !== 4 || r.seats.some((x) => !x || (!continuing && !x.ready))) fail('四位牌友都准备后才能开局');
   if (r.practice) {
     if (!r.seats[0].token || r.seats[0].bot || r.seats.slice(1).some((s) => !s.bot || s.token)) fail('试打座位异常');
@@ -279,7 +281,7 @@ function end(r, info, now) {
   g.turnActions = null;
   g.nextDealer = followingDealer(g, info.winner);
   g.circleEnd = g.circle?.position === 4 && g.nextDealer !== g.dealer;
-  g.continueAt = g.matchFinal || g.circleEnd ? null : now + 6000;
+  g.continueAt = g.matchFinal ? null : now + 6000;
   for (let i = 0; i < 4; i++) {
     r.seats[i].score = ledger.after[i];
     r.seats[i].ready = !!r.seats[i].bot;
@@ -549,9 +551,8 @@ function restartMatch(r, now) {
 // Apply this in the same versioned write as the final ready vote. The
 // initial lobby still needs the host to start the first hand explicitly.
 export function advanceIfReady(r, now) {
-  if (r.phase !== 'result' || r.game.continueAt != null || !r.seats.every((p) => p?.ready)) return;
-  if (r.game.matchFinal) restartMatch(r, now);
-  else start(r, now);
+  if (r.phase !== 'result' || !r.game.matchFinal || !r.seats.every((p) => p?.ready)) return;
+  restartMatch(r, now);
 }
 
 // A lost connection is not a leave. An explicit confirmed departure from a
@@ -600,8 +601,7 @@ export function updateRoom(r, i, b, now = stamp()) {
     case 'trust':
       fail('请由本人手动出牌');
     case 'ready':
-      if ((r.phase !== 'lobby' && r.phase !== 'result') || r.game?.matchFinal) fail('不能准备');
-      if (r.phase === 'result' && !r.seats.every(Boolean)) fail('已有牌友离席，原桌不能续局');
+      if (r.phase !== 'lobby') fail('不能准备');
       s.ready = b.on !== false;
       break;
     case 'bots':
@@ -734,7 +734,8 @@ export function view(r, i) {
         dead: z === i ? p.dead : undefined,
         dragonOnly: z === i ? !!p.dragonOnly : undefined,
         ting: p.ting,
-        meld: p.meld.map((m) => ({ ...m, t: m.kind === 'an' && z !== i && !end ? -1 : m.t })),
+        // A completed concealed kong reveals its tile identity, but no other concealed cards.
+        meld: p.meld.map((m) => ({ ...m })),
         river: p.river.map((d) => ({ t: d.hidden && !end ? -1 : d.t, taken: d.taken, hidden: d.hidden, turn: d.turn })),
       })),
     },
@@ -781,6 +782,14 @@ export function migrateRoom(r, now = stamp()) {
   if (r.openingChips === undefined) {
     r.openingChips = r.phase === 'lobby' ? OPENING_CHIPS : 100;
     if (r.phase === 'lobby') for (const seat of r.seats) if (seat) seat.score = OPENING_CHIPS;
+    changed = true;
+  }
+  // A room saved on the former circle-end preparation screen gets the
+  // same in-table reveal as any other hand. Do not change its receipt,
+  // balances, dealer, or an already-armed continuation time.
+  if (r.phase === 'result' && r.game?.result && !r.game.matchFinal &&
+      r.game.continueAt == null && r.seats.every(Boolean)) {
+    r.game.continueAt = now + 6000;
     changed = true;
   }
   // Existing V5 rooms may have a stored auto flag or a short timer from the old mode.

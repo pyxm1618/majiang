@@ -96,6 +96,7 @@ test('设备连续中断时分次恢复，避免重复定时或无限循环，�
     let state = 'running', tries = 0;
     const listeners = {}, pending = [], messages = [];
     const scope = {
+      AbortController, AbortSignal,
       tileNames: NAMES, document: { hidden:false, addEventListener() {} },
       localStorage: { getItem: () => null, setItem() {} },
       performance: { now: () => 50 },

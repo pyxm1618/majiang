@@ -1,7 +1,7 @@
 import { dealRound, completeThrows } from './deal-round.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { room, join, act, updateRoom, view } from '../engine.mjs';
+import { room, join, act, start, updateRoom, view } from '../engine.mjs';
 import { tileWall, counts } from '../rules.mjs';
 import { handleApi } from '../app-api.mjs';
 import { advancePractice, chooseMove, createPractice } from '../practice.mjs';
@@ -100,9 +100,14 @@ test('试打遇到本人的出牌、碰杠胡窗口必须等本人，整盘可�
       200,
     );
     assert(r.seats.slice(1).every((s) => s.ready));
-    const type = r.game.matchFinal ? 'restart' : 'start';
-    r.seats[0].ready = true;
-    updateRoom(r, 0, { type, matchId: 1, round: 1 }, now);
+    if(r.game.matchFinal){
+      r.seats[0].ready = true;
+      updateRoom(r, 0, { type:'restart', matchId: 1, round: 1 }, now);
+    }else{
+      assert.throws(()=>updateRoom(r,0,{type:'ready',matchId:1,round:1},now));
+      assert.throws(()=>start(r,r.game.continueAt-1));
+      start(r,r.game.continueAt);
+    }
     assert.equal(r.phase, 'roll');
     completeThrows(r);
     assert.equal(r.phase, 'play');

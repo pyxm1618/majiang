@@ -18,7 +18,26 @@ test('留墩、点表自摸、未听包付、已听分摊，胡家暗杠每家�
 const rand=seed=>n=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed%n};
 const setup=(seed=1,strict=false)=>{const r=room('126789','首位',{rounds:4,strict});for(let i=1;i<4;i++)join(r,'座'+i);for(let s of r.seats)s.ready=true;dealRound(r,1000,rand(seed));return r};
 test('不报听不可胡；不得吃、抢回合、重复打牌',()=>{const r=setup(),i=r.game.turn,b=sampleMove(r,i);assert.throws(()=>act(r,i,{type:'hu',turn:r.turnSeq}));assert.throws(()=>act(r,i,{type:'chi',turn:r.turnSeq}));assert.throws(()=>act(r,(i+1)%4,b));act(r,i,b,1000);assert.throws(()=>act(r,i,b,1000))});
-test('公开视图不泄露：他人手牌、牌墙、凭证、暗杠牌、报听扣牌',()=>{const r=setup();r.game.players[0].meld.push({kind:'an',t:22});r.game.players[0].river.push({t:16,hidden:true,taken:false});const v=view(r,1);assert.equal(v.game.players[0].tiles,undefined);assert.equal(v.game.players[0].meld[0].t,-1);assert.equal(v.game.players[0].river[0].t,-1);assert(!JSON.stringify(v).includes(r.seats[0].token));assert(!('wall'in v.game));assert(!('turnActions'in v.game));assert(v.game.players[1].tiles)});
+test('实际暗杠完成后四席只公开该副露牌名，其他手牌、牌墙、凭证及报听扣牌仍保密',()=>{
+ const r=setup(1), g=r.game, who=g.turn, t=22;
+ // Deliberate isolated hand fixture; normal engine action removes four and draws its replacement.
+ g.players[who].hand=[t,t,t,t,0,1,2,5,6,7,8,9,10,11];g.drawn=t;g.turnActions.an=[t];
+ g.players[who].river.push({t:16,hidden:true,taken:false});
+ for(let i=0;i<4;i++) assert.equal(view(r,i).game.players[who].meld.length,0);
+ act(r,who,{type:'an',tile:t,turn:r.turnSeq},1000);
+ assert.equal(g.players[who].hand.length,11);assert.equal(g.kongs,1);
+ const saved=JSON.parse(JSON.stringify(r));
+ for(let i=0;i<4;i++){
+  const v=view(saved,i), player=v.game.players[who];
+  assert.deepEqual(player.meld,[{kind:'an',t,turn:r.turnSeq-1}]);
+  assert.equal(player.river[0].t,-1);
+  for(let j=0;j<4;j++) {
+   assert.equal(Boolean(v.game.players[j].tiles),j===i);
+   assert(!JSON.stringify(v).includes(r.seats[j].token));
+  }
+  assert(!('wall'in v.game));assert(!('turnActions'in v.game));
+ }
+});
 function manualClaim(rob=false){const r=setup();const g=r.game;g.turn=0;g.players[0].ting=false;g.players[0].river=[{t:2,hidden:false,taken:false}];g.claims={from:0,t:2,rob,opts:{1:['hu'],2:['hu'],3:['peng']},replies:{},since:1000};for(const i of [1,2])Object.assign(g.players[i],{ting:true,dead:false,ws:[2],hand:[0,1,31,31],meld:M});return r}
 test('应牌优先、同时胡就近截胡，不取决于网络先后',()=>{const r=manualClaim();let turn=r.turnSeq;act(r,3,{type:'peng',turn},1000);act(r,2,{type:'hu',turn},1000);assert.equal(r.phase,'play');act(r,1,{type:'hu',turn},1000);assert.equal(r.game.result.winner,1)});
 test('抢补杠成功不把原碰转为杠；漏胡后弃胡', () => {

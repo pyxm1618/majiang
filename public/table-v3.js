@@ -539,7 +539,8 @@ import { bounds, positionTurns } from './turn-marker.js';
         if (rel === 1) cur += w * 0.45;
         for (let k = 0; k < (m.kind === 'peng' ? 3 : 4); k++) {
           const [x, y] = mapSeat(rel, cur + w * 0.39, out);
-          tile(x, y, 0, w * 0.79, w * 1.06, w * 0.35, rel, m.t, m.t < 0 ? 'back' : 'meld', { zone: 'meld' });
+          const t = window.JCMeldFace(m.kind, m.t, k);
+          tile(x, y, 0, w * 0.79, w * 1.06, w * 0.35, rel, t, t < 0 ? 'back' : 'meld', { zone: 'meld' });
           cur += w * 0.81;
         }
       }
@@ -578,7 +579,8 @@ import { bounds, positionTurns } from './turn-marker.js';
         if (block.m) {
           cur += unit * 0.12;
           for (let a = 0; a < block.n; a++) {
-            tile(cur + unit * 0.345, yy - unit * 0.47, 0, unit * 0.69, unit * 0.94, unit * 0.35, 0, block.m.t, 'meld', {
+            const t = window.JCMeldFace(block.m.kind, block.m.t, a);
+            tile(cur + unit * 0.345, yy - unit * 0.47, 0, unit * 0.69, unit * 0.94, unit * 0.35, 0, t, t < 0 ? 'back' : 'meld', {
               zone: 'meld',
             });
             cur += unit * 0.71;
@@ -692,6 +694,7 @@ import { bounds, positionTurns } from './turn-marker.js';
       }
       can.dataset.layout = JSON.stringify({
         river: models.filter((x) => x.i.zone === 'river').length,
+        melds: Array.from({length:4}, (_,rel) => items.filter(i=>i.zone==='meld' && i.rel===rel).map(i=>({face:i.t,kind:i.kind}))),
         collisions,
         tile: d,
         normal: ownW,

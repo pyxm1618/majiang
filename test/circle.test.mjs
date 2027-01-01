@@ -55,7 +55,7 @@ function api(r) {
   };
 }
 
-test('连庄和无杠荒庄不占新庄位，第四家下庄才停一圈，下一圈续分且从首庄开始', async () => {
+test('连庄和无杠荒庄不占新庄位，第四家下庄仅更新圈数，不暂停准备，自动续分且从首庄开始', async () => {
   for (let first = 0; first < 4; first++) {
     const r = table(first);
     const call = api(r);
@@ -71,34 +71,26 @@ test('连庄和无杠荒庄不占新庄位，第四家下庄才停一圈，下�
       assert(!g.matchFinal);
       assert.equal(g.circleEnd, index === hands.length - 1);
       const balances = g.result.after;
-      if (!g.circleEnd) {
-        assert.equal(g.continueAt, now + 6000);
-        const seq = r.seq;
-        const all = await Promise.all([0,1,2,3].map((i) => call(i)));
-        assert.equal(r.seq, seq + 1);
-        assert(all.every((reply) => reply.state.phase === 'roll' && reply.state.round === index + 2));
-        assert.equal(r.game.turn, g.nextDealer);
-        assert.deepEqual(r.game.previous.result.after, balances);
-        assert(!JSON.stringify(r.game.previous).includes(r.seats[0].token));
-        assert(!('previous' in r.game.previous));
-        assert.deepEqual(r.seats.map((s) => s.score), balances);
-        completeThrows(r);
-      } else {
-        assert.equal(g.continueAt, null);
-        assert.equal((await call(0)).state.phase, 'result');
-        await Promise.all([0,1,2].map((i) => call(i, {type:'ready', on:true})));
-        assert.equal(r.phase, 'result');
-        await call(1,{type:'ready',on:false});
-        await call(3,{type:'ready',on:true});
-        assert.equal(r.phase, 'result');
-        await call(1,{type:'ready',on:true});
-        assert.equal(r.phase, 'roll');
+      assert.equal(g.continueAt, now + 6000);
+      const seq = r.seq;
+      const all = await Promise.all([0,1,2,3].map((i) => call(i)));
+      assert.equal(r.seq, seq + 1);
+      assert(all.every((reply) => reply.state.phase === 'roll' && reply.state.round === index + 2));
+      assert.equal(r.game.turn, g.nextDealer);
+      assert.deepEqual(r.game.previous.result.after, balances);
+      assert(!JSON.stringify(r.game.previous).includes(r.seats[0].token));
+      assert(!('previous' in r.game.previous));
+      assert.deepEqual(r.seats.map((s) => s.score), balances);
+      assert(r.seats.every(p => !p.ready));
+      if (g.circleEnd) {
         assert.equal(r.game.circle.number, 2);
         assert.equal(r.game.circle.position, 1);
         assert.equal(r.game.dealer, first);
         assert.deepEqual(r.game.circle.before, balances);
-        assert.deepEqual(r.seats.map((s) => s.score), balances);
+        assert.deepEqual(r.game.previous.circle, g.circle);
+        assert.equal(r.game.previous.circleEnd,true);
       }
+      completeThrows(r);
     }
   }
 });
@@ -134,7 +126,7 @@ test('清零立即结算，圈末未清零可单人确认退出，原房重新�
   assert.equal((await api(r)(1)).state.phase,'result');
   const q = table(1);
   q.game.circle.position = 4;
-  finish(q,'other',Date.now()-60000);
+  finish(q,'other',Date.now());
   const call = api(q);
   assert.equal((await call(2,{type:'leave'})).status,409);
   assert.equal((await call(2,{type:'leave',confirmed:true})).status,200);
@@ -145,20 +137,35 @@ test('清零立即结算，圈末未清零可单人确认退出，原房重新�
   assert(q.seats.every(p=>p.score===50));
 });
 
-test('升级前已结算的首盘保持可查，玩家确认后按已知庄位继续，圈初积分不丢失', async () => {
-  const r = table(0);
-  finish(r, 'other', Date.now() - 120000);
-  const receipt = structuredClone(r.game.result);
-  delete r.game.circle;
-  delete r.game.circleEnd;
-  delete r.game.continueAt;
-  const call = api(r);
-  assert.equal((await call(0)).state.phase, 'result');
-  assert.deepEqual(r.game.result, receipt);
-  for (let i = 0; i < 4; i++) await call(i, {type:'ready',on:true});
-  assert.equal(r.game.circle.position, 2);
-  assert.equal(r.game.circle.firstRound, 1);
-  assert.deepEqual(r.game.circle.before, receipt.before);
-  assert.deepEqual(r.seats.map((s)=>s.score), receipt.after);
-  assert.deepEqual(r.game.previous.result, receipt);
+test('升级前已停在首盘或圈末的旧房自动接续，保留收付与庄位，不重记分', async () => {
+  for(const circleEnd of [false,true]){
+    const r = table(0);
+    if(circleEnd) r.game.circle.position=4;
+    finish(r, 'other', Date.now() - 120000);
+    const receipt = structuredClone(r.game.result), identity=r.matchId;
+    if(!circleEnd){
+      delete r.game.circle;
+      delete r.game.circleEnd;
+    }
+    r.game.continueAt=null;
+    const call = api(r), originalSeq=r.seq;
+    const first=await call(0);
+    assert.equal(first.state.phase,'result');
+    assert(first.state.game.continueAt>Date.now());
+    assert.equal(r.seq,originalSeq+1);
+    assert.deepEqual(r.game.result, receipt);
+    for(let i=0;i<4;i++){
+      assert.equal((await call(i)).state.game.continueAt, first.state.game.continueAt);
+      assert.equal((await call(i,{type:'ready',on:true})).status,409);
+    }
+    r.game.continueAt=Date.now()-1;
+    assert.equal((await call(0)).state.phase,'roll');
+    assert.equal(r.matchId,identity);
+    assert.equal(r.game.circle.number,circleEnd?2:1);
+    assert.equal(r.game.circle.position,circleEnd?1:2);
+    assert.deepEqual(r.game.circle.before,circleEnd?receipt.after:receipt.before);
+    assert.deepEqual(r.seats.map((s)=>s.score), receipt.after);
+    assert.deepEqual(r.game.previous.result, receipt);
+    assert.equal(r.history,undefined);
+  }
 });

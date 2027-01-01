@@ -1,4 +1,4 @@
-// Only loaded in an explicitly enabled single-process Node deployment.
+// Only loaded by a voice-enabled, single-process Node deployment.
 // All media flows over WebRTC, never this socket. No game token in a socket URL.
 import { WebSocketServer, WebSocket } from 'ws';
 import { createHmac, randomBytes } from 'node:crypto';

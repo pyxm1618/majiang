@@ -225,5 +225,7 @@ function art(t){
 }
 const cache=Array.from({length:35},(_,i)=>art(i-1));
 window.JCTileArt=t=>cache[(t>=0&&t<=33?t:-1)+1];
+// A concealed kong always shows one tile identity; the other three are physically face-down.
+window.JCMeldFace=(kind,t,index)=>kind==='an' && index!==0 ? -1 : t;
 window.tileFace=t=>'<svg xmlns="'+ns+'" aria-hidden="true" viewBox="0 0 64 84">'+(t<0?'<rect width="64" height="84" rx="4" fill="#285b56"/>':'')+window.JCTileArt(t)+'</svg>';
 })();
