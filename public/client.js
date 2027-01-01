@@ -215,7 +215,7 @@ async function scores(highlight = false) {
 function rulesInfo() {
   modal(`<h2>开门与玩法</h2>
  <h3>定庄和开门</h3><p>新房第一场从房主起逆时针各掷两骰，点大坐庄，同点先掷者优先，12 点立即定庄。原桌新一场随机打散座次，人人换风、换对家，新东家直接坐庄，不重复上场首庄。续盘、续圈不换座。定庄后另掷两次开门。庄家坐东，拿 14 张先打，其余各拿 13 张。出牌逆时针依次为东、南、西、北。庄家胡就连庄，任一闲家胡都由本局南家接庄。荒庄无杠连庄，有杠由南家接庄。</p>
- <p>四家依次坐庄，第四家下庄才算一圈。连庄不推进庄位。圈内每盘记分，在原桌亮牌 6 秒后接着掷骰。点数表里能回看上一盘。圈末四人准备后带分进入下一圈。有人清零则本场结束，新场每人 50 点。</p>
+ <p>四家依次坐庄，第四家下庄才算一圈。连庄不推进庄位。每盘记分，在原桌亮牌 6 秒后接着掷骰，圈末也自动带分进入下一圈。点数表里能回看上一盘。有人清零则本场结束，新场每人 50 点。</p>
  <p>好友场点左上角房号即可确认退出。掉线可以回座；主动退出则不能恢复原局。若有人中途退出，本场不结算，其他人可在原房间重新组桌。</p>
  <p>每家 17 墩，每墩两张。先由庄家点「掷骰子」，从庄家算一，逆时针数到谁，谁点第二次。掷出 5 或 9 时仍由庄家点第二次。首掷 5、9 回到东，2、6、10 对应南，3、7、11 对应西，4、8、12 对应北。</p>
  <p>两掷合计，从第二掷那家右手边向左数过相应墩数，沿牌墙顺时针取牌。庄从下一墩起牌。四人轮流各取两墩，共三轮。庄跳拿两张上层，闲家依次各取一张。</p>
@@ -226,7 +226,7 @@ function rulesInfo() {
  <h3>按点数表结算</h3>
  <p>缺一色的小项是门清、断幺、单口边坎吊。零项烂胡，一项好胡，两项或三项按表。过牌等龙不会多算单口。凑一色为一种数字花色加字牌。风一色单钓将按风吊，对倒按风碰。多种成牌取应收高的一行。</p>
  <p>已上架点炮三家分付。未上架点炮或被抢补杠，由一人包付，闲家胡用大包，庄家胡用包庄。自摸直接查自摸栏。每人 50 点，支付以余额为限，有人清零本场结束。</p>
- <p>杠随胡走。只有胡家的杠计分，明杠和补成的杠每家加 1 点，暗杠每家加 2 点。包付者承担三份。自摸不翻杠分，荒庄不算杠分。上架后不能杠，没有杠上开花。</p>
+ <p>杠随胡走。只有胡家的杠计分，明杠和补成的杠每家加 1 点，暗杠每家加 2 点。暗杠一张亮牌、三张背面。包付者承担三份。自摸不翻杠分，荒庄不算杠分。上架后不能杠，没有杠上开花。</p>
  <p>真人出牌、应牌不限时。点手牌只选中，再点「出牌」或「听」确认。原浏览器打开原链接可回座，房间 12 小时无操作过期。</p>
  <button class="glass" data-k="scoresheet">返回点数表</button>`);
 }
@@ -377,7 +377,7 @@ function play() {
   }
   const choice = selected === null ? -1 : selectedIndex;
   for (const el of hand.children) el.setAttribute('aria-pressed', String(+el.dataset.index === choice));
-  $('.decisions').innerHTML = g.continueAt != null
+  $('.decisions').innerHTML = s.phase === 'result'
     ? window.JCResult.intermission(s)
     : waits + window.JCAction.markup(acts, claim, selected);
   clock();
@@ -388,38 +388,23 @@ function result() {
   const key = [s.code, s.matchId, s.round, s.matchFinal, !!s.game.agreement].join('-');
   if (app.querySelector('.results')?.dataset.round !== key) {
     const skin = localStorage.getItem('yu.skin') === 'night' ? ' night' : '';
-    const cycle = s.game.circle;
-    const heading = cycle
-      ? (s.matchFinal ? '本场结束 · ' + s.round : '第 ' + cycle.number + ' 圈结算 · ' + (s.round - cycle.firstRound + 1)) + ' 盘'
-      : '第 ' + s.round + ' 盘';
     app.className = 'resultpage' + skin;
-    app.innerHTML = s.matchFinal ? `<article class="results final-match" data-round="${key}">
+    app.innerHTML = `<article class="results final-match" data-round="${key}">
       ${window.JCResult.finalBoard(s)}
       <section class="next-panel" aria-label="结算后选择"></section>
-    </article>` : `<article class="results" data-round="${key}">
-      <div class="result-top">
-        <div><img src="/mark.svg" alt=""><span>雀神之神</span><b>${heading}</b></div>
-        <nav aria-label="结算核对">
-          ${s.game.scoreboard ? '<button data-k="board">记分牌</button>' : ''}
-          <button data-k="ledger">${icon('ledger')}积分明细</button>
-          <button data-k="scoresheet" data-result>${icon('rules')}点数表</button>
-        </nav>
-      </div>
-      ${window.JCResult.summary(s)}
-      <section class="next-panel" aria-label="下一局"></section>
     </article>`;
   }
   const panel = $('.next-panel');
   const active = panel.contains(document.activeElement) && document.activeElement.dataset.k;
   const roomVoice = !!window.roomChat?.available;
-  panel.innerHTML = window.JCResult.controls(s,roomVoice) + (roomVoice && !s.matchFinal ? '<button class="glass" data-k="roomVoice">房间语音</button>' : '');
+  panel.innerHTML = window.JCResult.controls(s,roomVoice);
   if (active) panel.querySelector('[data-k="' + active + '"]')?.focus({ preventScroll: true });
 }
 function render() {
   if (!state) return lobby();
   if (state.phase === 'lobby') waiting();
-  else if (state.phase === 'play' || state.phase === 'roll' || state.game?.continueAt != null) play();
-  else if (state.phase === 'result') {
+  else if (state.phase === 'play' || state.phase === 'roll' || (state.phase === 'result' && !state.matchFinal)) play();
+  else if (state.phase === 'result' && state.matchFinal) {
     window.JCTable.stop();
     result();
   } else reset();

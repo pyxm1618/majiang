@@ -105,7 +105,7 @@ test('首场中没有空合计，旧场按原起分计算，结算后只列一�
   assert.equal(board.rows.length, 1);
 });
 
-test('主画面突出牌型和完整手牌，四席能看准备和取消，局内加减分只进明细', () => {
+test('主画面突出牌型和完整手牌，局内加减分只进明细，非终局不准备', () => {
   const ui = resultUI();
   const r = resultTable();
   const s = view(r, 0);
@@ -123,11 +123,7 @@ test('主画面突出牌型和完整手牌，四席能看准备和取消，局�
   assert.match(ui.details(s), /63/);
   assert.match(ui.details(s), /37/);
   assert.match(ui.details(s), /包庄/);
-  assert.match(ui.controls(s), /准备下一局/);
-  assert.equal((ui.controls(s).match(/待准备/g) || []).length, 4);
-  r.seats[0].ready = true;
-  assert.match(ui.controls(view(r, 0)), /取消准备/);
-  assert.match(ui.controls(view(r, 3)), /已准备/);
+  assert.doesNotMatch(ui.controls(s), /准备下一局|准备下一圈|待准备|取消准备/);
   assert.doesNotMatch(read('client.js'), /切换全屏|requestFullscreen|exitFullscreen|我的积分/);
 });
 
@@ -153,7 +149,7 @@ test('清零时需明确原桌重开，席位已离开就不能再准备；荒�
   assert.doesNotMatch(draw, /data-hit=/);
 });
 
-test('圈内只在牌桌上短暂亮牌，末庄下庄才看圈结算。圈明细与本盘的分开显示', () => {
+test('每盘只在牌桌上短暂亮牌，末庄下庄同样不出圈结算，明细依旧可核对', () => {
   const ui = resultUI();
   const s = view(resultTable(), 0);
   assert.equal(s.game.circleEnd, false);
@@ -166,9 +162,10 @@ test('圈内只在牌桌上短暂亮牌，末庄下庄才看圈结算。圈明�
   assert.doesNotMatch(inline, /准备下一局|准备下一圈|取消准备|我的积分|余额/);
   assert.equal((inline.match(/data-face=/g) || []).length, 14);
   s.game.circleEnd = true;
-  s.game.continueAt = null;
+  s.game.continueAt = Date.now()+6000;
   s.game.circle.before = [41, 60, 49, 50];
-  assert.match(ui.controls(s), /准备下一圈/);
+  assert.doesNotMatch(ui.controls(s), /准备下一圈|取消准备|待准备/);
+  assert.match(ui.intermission(s), /秒后开下一盘/);
   assert.match(ui.summary(s), /末盘/);
   assert.match(ui.details(s), /本圈变动/);
   assert.match(ui.details(s), /本局变动/);
@@ -191,4 +188,20 @@ test('清零总页四个大分数取当场实际净输赢，非末手、非跨�
     assert.equal((html.match(/<li>/g)||[]).length,4);
     assert.doesNotMatch(html+ui.controls(s),/余额|总分|积分明细|胡牌|每人 50/);
   }
+});
+
+test('暗杠视图所有四张中仅首张可见，明杠补杠碰保持全亮，回看胡牌组合亦相同',()=>{
+  const scope={tileNames:rules.NAMES};scope.window=scope;
+  for(const script of ['tiles.js','actions-v4.js','results.js'])runInNewContext(read(script),scope);
+  for(let t=0;t<34;t++){
+    assert.deepEqual(Array.from({length:4},(_,j)=>scope.JCMeldFace('an',t,j)),[t,-1,-1,-1]);
+    for(const kind of ['ming','bu','peng'])
+      assert.deepEqual(Array.from({length:kind==='peng'?3:4},(_,j)=>scope.JCMeldFace(kind,t,j)),Array(kind==='peng'?3:4).fill(t));
+  }
+  const s=view(resultTable(),0);
+  s.game.ruling.groups[0]={kind:'an',tiles:[17,17,17,17]};
+  const html=scope.JCResult.summary(s);
+  const meld=html.match(/aria-label="暗杠">[\s\S]*?<\/div>/)[0];
+  assert.deepEqual([...meld.matchAll(/data-face="(-?\d+)"/g)].map(m=>+m[1]),[17,-1,-1,-1]);
+  assert.equal((meld.match(/aria-label="牌背"/g)||[]).length,3);
 });

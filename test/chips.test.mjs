@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs';
 import {SCOREBOOK} from '../public/scorebook.js';
 import {classicPayment,win,settle} from '../rules.mjs';
 import {OPENING_CHIPS,settleLedger} from '../ledger.mjs';
-import {room,join,act,updateRoom,view,migrateRoom} from '../engine.mjs';
+import {room,join,act,start,updateRoom,view,migrateRoom} from '../engine.mjs';
 const sum=x=>x.reduce((a,b)=>a+b,0);
 const fromFile=readFileSync(new URL('./score-table.tsv',import.meta.url),'utf8').trim().split(/\r?\n/).slice(1).map(s=>s.split('\t'));
 test('原表36行×6项逐项检验：闲/庄赢家、三家付、大包/包庄、自摸；保留所有5格例外',()=>{
@@ -42,7 +42,7 @@ test('同盘可两人甚至三人清零，排名并列；四席原房准备，�
 });
 test('不再设1、4、8局上限，普通和/荒庄后不重置；新旧准备不能串盘；传统积分可持续多盘守恒',()=>{
  const r=newRoom();let old,balances=[50,50,50,50];assert.deepEqual(r.seats.map(s=>s.score),balances);
- for(let i=0;i<10;i++){if(r.phase==='result'){old={round:r.round,matchId:r.matchId};r.seats.forEach((s,j)=>go(r,j,'ready'));go(r,0,'start');completeThrows(r);assert.throws(()=>go(r,0,'start',old))}fixture(r,balances);if(i%5===0)go(r,0,'hu');else {const g=r.game;g.wall.length=0;g.players.forEach(p=>{p.ting=false;p.hand=[26]});g.drawn=26;g.turnActions={discards:[26],hu:false,an:[],bu:[],ting:{}};go(r,0,'discard',{tile:26})}
+ for(let i=0;i<10;i++){if(r.phase==='result'){old={round:r.round,matchId:r.matchId};assert.throws(()=>go(r,0,'ready'));assert.throws(()=>go(r,0,'start'));start(r,r.game.continueAt);completeThrows(r);assert.throws(()=>go(r,0,'start',old))}fixture(r,balances);if(i%5===0)go(r,0,'hu');else {const g=r.game;g.wall.length=0;g.players.forEach(p=>{p.ting=false;p.hand=[26]});g.drawn=26;g.turnActions={discards:[26],hu:false,an:[],bu:[],ting:{}};go(r,0,'discard',{tile:26})}
  balances=r.seats.map(s=>s.score);assert.equal(sum(balances),200);assert(balances.every(x=>x>0));assert.equal(r.phase,'result');assert(!r.game.matchFinal);assert.equal(r.round,i+1)}
 });
 test('抢杠包付承担胡家三份杠分，余额不足不转给旁家，自摸不翻杠分',()=>{
@@ -57,7 +57,7 @@ test('旧本地房升级：进行中保留手牌、身份；老结算不重复�
  const r=newRoom(),hand=structuredClone(r.game.players),tokens=r.seats.map(s=>s.token);delete r.matchId;r.cfg.rounds=1;r.seats.forEach(s=>s.score=0);assert(migrateRoom(r));assert(!migrateRoom(r));assert.deepEqual(r.game.players,hand);assert.deepEqual(r.seats.map(s=>s.token),tokens);assert.deepEqual(r.seats.map(s=>s.score),[50,50,50,50]);r.phase='result';delete r.matchId;assert(migrateRoom(r));assert.equal(r.phase,'lobby');assert.equal(r.round,0);assert.equal(r.game,null);
 });
 test('真实发牌 / 随机打法连续多场：实际胡牌触发最终清算、积分从头至尾守恒',()=>{
- for(let match=0;match<8;match++){let seed=match+293;const rand=n=>((seed=Math.imul(seed,1664525)+1013904223>>>0)%n);const r=newRoom(rand);let n=0;while(!r.game.matchFinal&&n++<1000){while(r.phase==='play'){const q=r.game.claims,i=q?+Object.keys(q.opts).find(k=>!q.replies[k]):r.game.turn;act(r,i,sampleMove(r,i),1000)}assert.equal(sum(r.seats.map(s=>s.score)),200);if(!r.game.matchFinal){r.seats.forEach(s=>s.ready=true);dealRound(r,1000,rand)}}assert(r.game.matchFinal);assert(r.game.result.zeroSeats.length);assert.equal(r.game.result.total,200)}
+ for(let match=0;match<8;match++){let seed=match+293;const rand=n=>((seed=Math.imul(seed,1664525)+1013904223>>>0)%n);const r=newRoom(rand);let n=0;while(!r.game.matchFinal&&n++<1000){while(r.phase==='play'){const q=r.game.claims,i=q?+Object.keys(q.opts).find(k=>!q.replies[k]):r.game.turn;act(r,i,sampleMove(r,i),1000)}assert.equal(sum(r.seats.map(s=>s.score)),200);if(!r.game.matchFinal){dealRound(r,r.game.continueAt,rand)}}assert(r.game.matchFinal);assert(r.game.result.zeroSeats.length);assert.equal(r.game.result.total,200)}
 });
 test('终局赢家离席：冻结局内身份与账本不能随房间变；其他席不能假同意重开或重启',()=>{
  const r=fixture(newRoom(),[65,5,80,50]);r.seats[0].name='原赢家';

@@ -187,8 +187,8 @@ test('四个庄位分别验证庄胡、三个闲家胡、无杠荒庄和有杠�
       assert.equal(g.nextDealer, next);
       assert.equal(view(r, 0).game.ruling.nextDealer, next);
       const balances = g.result.after;
-      for (const player of r.seats) player.ready = true;
-      start(r, 54000);
+      assert.throws(()=>start(r,g.continueAt-1));
+      start(r,g.continueAt);
       assert.equal(r.game.turn, next);
       assert.equal(r.game.dealer, next);
       assert.deepEqual(r.seats.map((s) => s.score), balances);
@@ -262,5 +262,5 @@ test('两家都过才确认补杠，尾部只补一张，不能抢暗杠或把�
   assert.equal(a.claims, null);
   assert.equal(a.kongs, 1);
   assert.equal(a.turnActions.hu, false);
-  assert.equal(view(second, 1).game.players[0].meld[0].t, -1);
+  assert.equal(view(second, 1).game.players[0].meld[0].t, 2);
 });

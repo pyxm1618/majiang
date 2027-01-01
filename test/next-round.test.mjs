@@ -14,7 +14,7 @@ function finished({ final = false, practice = false } = {}) {
   }
   dealRound(r, 0, () => 0, 0);
   const g = r.game;
-  // Readiness is requested when the fourth dealer loses, or a balance reaches zero.
+  // The fourth dealer loses; only a depleted balance requires rematch readiness.
   g.circle.position = 4;
   if (final) [1, 99, 50, 50].forEach((score, i) => (r.seats[i].score = score));
   g.turn = 2;
@@ -24,7 +24,7 @@ function finished({ final = false, practice = false } = {}) {
   });
   g.drawn = 2;
   g.turnActions = { hu: true, ting: {}, discards: [2], an: [], bu: [] };
-  act(r, 2, { type: 'hu', turn: r.turnSeq });
+  act(r, 2, { type: 'hu', turn: r.turnSeq }, Date.now() - 7000);
   assert.equal(r.phase, 'result');
   assert.equal(g.matchFinal, final);
   let current = structuredClone(r);
@@ -44,24 +44,28 @@ function finished({ final = false, practice = false } = {}) {
     }), store);
     return { status: response.status, ...(await response.json()) };
   }
-  return { send, snapshot: store.get };
+  async function get(i) {
+    const response=await handleApi(new Request('https://table.test/api/state?code='+r.code,{
+      headers:{authorization:'Bearer '+r.seats[i].token}
+    }),store);
+    return {status:response.status,...await response.json()};
+  }
+  return { send, get, snapshot: store.get };
 }
 
-test('续局四个人包括房主均可准备、取消，最后任意一人确认后同一笔更新直接交给新庄掷骰', async () => {
-  for (const last of [0, 1, 2, 3]) {
-    const { send, snapshot } = finished();
-    const before = snapshot(), others = [0, 1, 2, 3].filter((i) => i !== last);
+test('末庄已下，四人无需准备，首次到期读自动开下一圈，重复并发读取只开一次', async () => {
+  for (const first of [0, 1, 2, 3]) {
+    const { send, get, snapshot } = finished();
+    const before = snapshot();
     assert(before.seats.every((s) => !s.ready));
-    await Promise.all(others.map((i) => send(i)));
-    assert.equal(snapshot().phase, 'result');
-    const off = await send(others[0], false);
-    assert.equal(off.state.seats.filter((s) => s.ready).length, 2);
-    assert.equal(off.state.seats[others[0]].ready, false);
-    assert.deepEqual(off.state.game.result, before.game.result);
-    await send(others[0]);
-    const replies = await Promise.all([send(last), send(last)]);
-    assert.deepEqual(replies.map((a) => a.status).sort(), [200, 409]);
+    assert(before.game.circleEnd);
+    assert(before.game.continueAt != null);
+    for(const type of ['ready','start','rematch','restart'])
+      assert.equal((await send(first,true,type)).status,409);
+    const replies=await Promise.all([first,...[0,1,2,3].filter(i=>i!==first)].map(i=>get(i)));
+    assert(replies.every(a=>a.status===200 && a.state.round===2 && a.state.phase==='roll'));
     const next = snapshot();
+    assert.equal(next.seq, before.seq+1);
     assert.equal(next.round, 2);
     assert.equal(next.phase, 'roll');
     assert.equal(next.game.dealer, 1);
@@ -69,6 +73,7 @@ test('续局四个人包括房主均可准备、取消，最后任意一人确�
     assert.equal(next.game.wall.length, 136);
     assert.equal(next.game.opening, null);
     assert.deepEqual(next.seats.map((s) => s.score), before.game.result.after);
+    assert.deepEqual(next.game.previous.result,before.game.result);
     assert.equal((await send(0, false)).status, 409);
     assert.deepEqual(snapshot(), next);
   }
@@ -100,11 +105,11 @@ test('有人清零须四人同意再开一场。退出一席后禁止重开，�
   assert.deepEqual(other.snapshot().game.result, receipt);
 });
 
-test('单人试打等本人确认，清零和普通结算都只需一次操作', async () => {
+test('单人试打普通盘自动接续，清零仅由本人确认重开', async () => {
   for (const final of [false, true]) {
-    const { send, snapshot } = finished({ practice: true, final });
+    const { send, get, snapshot } = finished({ practice: true, final });
     assert.deepEqual(snapshot().seats.map((p) => p.ready), [false, true, true, true]);
-    assert.equal((await send(0)).state.phase, 'roll');
+    assert.equal((await (final ? send(0) : get(0))).state.phase, 'roll');
     assert.equal(snapshot().matchId, final ? 2 : 1);
     assert.equal(snapshot().round, final ? 1 : 2);
     assert.equal((await send(0)).status, 409);
@@ -112,7 +117,7 @@ test('单人试打等本人确认，清零和普通结算都只需一次操作',
 });
 
 test('错误的准备标志不能当作同意开局', async () => {
-  const { send, snapshot } = finished();
+  const { send, snapshot } = finished({final:true});
   const before = snapshot();
   assert.equal((await send(0, 'false')).status, 409);
   assert.deepEqual(snapshot(), before);

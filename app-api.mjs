@@ -107,7 +107,7 @@ export async function handleApi(req, store) {
       if (get && r.practice && advancePractice(r, now)) changed = true;
       if (op === 'act') {
         if (between && ['start', 'ready', 'rematch', 'restart'].includes(b.type))
-          return json({ error: '本圈自动接续，请等下一盘掷骰' }, 409);
+          return json({ error: '本盘自动接续，请等下一盘掷骰' }, 409);
         if(r.phase==='play'&&r.game.playAt>now&&!['leave','avatar'].includes(b.type)){
          return json({error:'请等起牌结束'},409);
         }

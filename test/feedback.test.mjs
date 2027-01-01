@@ -7,17 +7,19 @@ import { act, join, room, view } from '../engine.mjs';
 import { dealRound } from './deal-round.mjs';
 
 // Exercise the same Web Audio queue used by browsers, including late downloads.
-function audioHarness({ delayed = false, failFirst = false } = {}) {
-  const calls = [], messages = [], requests = [], listeners = {}, prefs = new Map();
+function audioHarness({ delayed = false, failFirst = false, failMusicFirst = false } = {}) {
+  const calls = [], musicSources=[], messages = [], requests = [], listeners = {}, prefs = new Map();
   let finish;
   const pending = new Promise(resolve => { finish = resolve; });
   const scope = {
+    AbortController, AbortSignal,
     document: { hidden: false, addEventListener(key, fn) { listeners[key] = fn; } },
     localStorage: { getItem: k => prefs.get(k), setItem: (k, v) => prefs.set(k, v) },
     performance: { now: () => 0 },
     toast: message => messages.push(message),
     async fetch(url) {
       requests.push(url);
+      if (url === '/festival.mp3' && failMusicFirst) { failMusicFirst=false; return {ok:false}; }
       if (url === '/mandarin-v2.mp3') {
         if (delayed) await pending;
         if (failFirst) { failFirst = false; return { ok: false }; }
@@ -40,6 +42,7 @@ function audioHarness({ delayed = false, failFirst = false } = {}) {
           connect(node) { this.node = node; return node; },
           start(time, offset, duration) {
             if (this.buffer.url === '/mandarin-v2.mp3') calls.push({ offset, duration, source: this });
+            if (this.buffer.url === '/festival.mp3') musicSources.push(this);
           },
           stop() { this.stopped = true; },
         };
@@ -51,7 +54,7 @@ function audioHarness({ delayed = false, failFirst = false } = {}) {
     runInNewContext(readFileSync(new URL('../public/' + source, import.meta.url), 'utf8'), scope, { filename: source });
   }
   const flush = () => new Promise(resolve => setImmediate(resolve));
-  return { scope, calls, messages, requests, listeners, flush, finish };
+  return { scope, calls, musicSources, messages, requests, listeners, flush, finish };
 }
 
 test('34 张原始牌面与规则牌名对齐，筒数、竹节数和一条鸟纹逐种核对', () => {
@@ -195,6 +198,28 @@ test('加载失败有提示，下次操作能恢复且不补播积压的旧牌',
   assert.equal(calls.length, 1);
   calls[0].source.onended();
   assert.equal(calls.length, 1);
+});
+
+test('原配乐加载失败之后真实交互可重试，快速连续点击不重复建源，静音保留原音量',async()=>{
+  const {scope:{yuSound:sound},musicSources,messages,requests,listeners,flush}=audioHarness({failMusicFirst:true});
+  const tap=()=>listeners.pointerdown({isTrusted:true});
+  tap();await flush();
+  assert.equal(musicSources.length,0);
+  assert(messages.some(m=>m.includes('配乐未加载')));
+  tap();tap();tap();await flush();
+  assert.equal(requests.filter(u=>u==='/festival.mp3').length,2);
+  assert.equal(musicSources.length,1);
+  assert(musicSources[0].loop);
+  sound.level('music',17);
+  sound.toggle();tap();await flush();
+  assert(musicSources[0].stopped);
+  assert.equal(musicSources.length,1);
+  assert.equal(sound.on(),false);
+  sound.toggle();tap();await flush();
+  assert.equal(sound.level('music'),17);
+  assert.equal(musicSources.length,2);
+  assert(musicSources[1].loop);
+  assert.equal(requests.filter(u=>u==='/festival.mp3').length,2);
 });
 
 test('四家收到合并更新仍按实际顺序报牌、碰、再出牌和荒庄，不在重连或新一局重播', () => {
