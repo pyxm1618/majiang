@@ -8,7 +8,7 @@ import { dealRound } from './deal-round.mjs';
 
 // Exercise the same Web Audio queue used by browsers, including late downloads.
 function audioHarness({ delayed = false, failFirst = false } = {}) {
-  const calls = [], messages = [], requests = [], listeners = {}, prefs = new Map();
+  const calls = [], messages = [], requests = [], gains = [], listeners = {}, prefs = new Map();
   let finish;
   const pending = new Promise(resolve => { finish = resolve; });
   const scope = {
@@ -32,7 +32,9 @@ function audioHarness({ delayed = false, failFirst = false } = {}) {
       async resume() { this.state = 'running'; }
       async decodeAudioData(url) { return { url, duration: 90 }; }
       createGain() {
-        return { connect() {}, gain: { setTargetAtTime(v) { this.value = v; }, setValueAtTime() {}, linearRampToValueAtTime() {} } };
+        const node = { connect() {}, gain: { setTargetAtTime(v) { this.value = v; }, setValueAtTime() {}, linearRampToValueAtTime() {} } };
+        gains.push(node);
+        return node;
       }
       createBufferSource() {
         return {
@@ -51,7 +53,7 @@ function audioHarness({ delayed = false, failFirst = false } = {}) {
     runInNewContext(readFileSync(new URL('../public/' + source, import.meta.url), 'utf8'), scope, { filename: source });
   }
   const flush = () => new Promise(resolve => setImmediate(resolve));
-  return { scope, calls, messages, requests, listeners, flush, finish };
+  return { scope, calls, messages, requests, gains, listeners, flush, finish };
 }
 
 test('34 张原始牌面与规则牌名对齐，筒数、竹节数和一条鸟纹逐种核对', () => {
@@ -180,6 +182,57 @@ test('音量改变即时生效，静音或进入后台清空队列，回到前�
   assert(calls[2].source.stopped);
   sound.speak('杠');
   assert.equal(calls.length, 3);
+});
+
+test('房间语音自动压低配乐，不改保存音量；关语音按最新音量和报牌状态恢复', async () => {
+  const { scope: { yuSound }, gains, calls, flush } = audioHarness();
+  yuSound.start();
+  await flush();
+  const music = () => gains[0].gain.value;
+  assert.equal(music(), 36 * .007);
+  yuSound.duckMusic(true);
+  assert.equal(music(), 36 * .0014);
+  assert.equal(yuSound.level('music'), 36);
+  yuSound.speak('一万');
+  assert.equal(music(), 36 * .0014);
+  yuSound.duckMusic(false);
+  assert.equal(music(), 36 * .003);
+  calls[0].source.onended();
+  assert.equal(music(), 36 * .007);
+  yuSound.duckMusic(true);
+  yuSound.level('music', 80);
+  assert.equal(music(), 80 * .0014);
+  yuSound.duckMusic(false);
+  assert.equal(music(), 80 * .007);
+  assert.equal(yuSound.level('music'), 80);
+  assert.equal(gains[1].gain.value, 79 * .011);
+  assert.equal(gains[2].gain.value, .9);
+});
+
+test('语音压低可早于音轨初始化，静音和后台期间关闭语音也不会误开配乐', () => {
+  const { scope, gains, listeners } = audioHarness();
+  const sound = scope.yuSound;
+  sound.duckMusic(true);
+  sound.start();
+  assert.equal(gains[0].gain.value, 36 * .0014);
+  sound.toggle();
+  sound.duckMusic(false);
+  assert.equal(gains[0].gain.value, 0);
+  assert.equal(sound.on(), false);
+  sound.toggle();
+  assert.equal(gains[0].gain.value, 36 * .007);
+  scope.document.hidden = true;
+  listeners.visibilitychange();
+  sound.duckMusic(true);
+  sound.duckMusic(false);
+  assert.equal(gains[0].gain.value, 0);
+  scope.document.hidden = false;
+  listeners.visibilitychange();
+  assert.equal(gains[0].gain.value, 36 * .007);
+  sound.level('music', 0);
+  sound.duckMusic(true);
+  sound.duckMusic(false);
+  assert.equal(gains[0].gain.value, 0);
 });
 
 test('加载失败有提示，下次操作能恢复且不补播积压的旧牌', async () => {

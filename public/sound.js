@@ -4,6 +4,7 @@
   'use strict';
   const defaults = { music: 36, fx: 79, voice: 90 };
   let enabled = localStorage.getItem('yuci.audio') !== 'off';
+  let roomVoice = false;
   let context,
     track,
     foley,
@@ -100,7 +101,7 @@
     if (!context) return;
     const audible = enabled && !document.hidden;
     for (const [node, amount] of [
-      [track, level('music') * (speaking ? 0.003 : 0.007)],
+      [track, level('music') * (roomVoice ? 0.0014 : speaking ? 0.003 : 0.007)],
       [foley, level('fx') * 0.011],
       [voice, level('voice') / 100],
     ]) {
@@ -294,7 +295,11 @@
     adjust();
     return enabled;
   }
-  window.yuSound = { start, click, level, stopSpeech, speak, event, on: () => enabled, toggle };
+  function duckMusic(active) {
+    roomVoice = !!active;
+    adjust(); // Keep the user's saved music level; restore its latest value on exit.
+  }
+  window.yuSound = { start, click, level, stopSpeech, speak, event, duckMusic, on: () => enabled, toggle };
   document.addEventListener('pointerdown', start, { once: true });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {

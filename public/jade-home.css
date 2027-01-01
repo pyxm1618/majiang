@@ -146,19 +146,6 @@
   filter: none;
 }
 
-.jade-foyer .jade-footer {
-  color: #36593f;
-  text-shadow: none;
-}
-
-.jade-foyer .jade-footer button {
-  border-color: #86957773;
-  border-radius: 5px;
-  background: #fffae6b3;
-  color: #36593f;
-  box-shadow: 0 2px 4px #5b694821;
-}
-
 @media (hover: hover) {
   .jade-foyer .jade-entry:enabled:hover {
     filter: brightness(1.04) drop-shadow(0 7px 6px #59634a42);
@@ -176,7 +163,7 @@
   .jade-foyer .jade-home {
     left: 5%;
     top: auto;
-    bottom: max(calc(env(safe-area-inset-bottom) + 60px), 8dvh);
+    bottom: max(calc(env(safe-area-inset-bottom) + 24px), 8dvh);
     width: 90%;
   }
 
@@ -206,10 +193,6 @@
     font-size: 14px;
   }
 
-  .jade-foyer .jade-footer {
-    bottom: max(env(safe-area-inset-bottom), 12px);
-    gap: 6px;
-  }
 }
 
 @media (orientation: portrait) and (max-height: 640px) {
@@ -249,17 +232,14 @@
     margin-left: 4%;
   }
 
-  .jade-foyer .jade-footer button {
-    padding: 3px 8px;
-  }
 }
 
-/* The extra returning-seat action must fit above, not behind, the footer. */
+/* Keep the extra returning-seat action within the available entrance height. */
 @media (orientation: landscape) {
   .jade-foyer .jade-home:has(.jade-return) {
     display: flex;
     flex-direction: column;
-    bottom: calc(var(--bottom) + 54px);
+    bottom: calc(var(--bottom) + 16px);
   }
 
   .jade-foyer .jade-home:has(.jade-return) .jade-title {
@@ -273,6 +253,6 @@
 
 @media (orientation: portrait) {
   .jade-foyer .jade-home:has(.jade-return) {
-    bottom: max(calc(env(safe-area-inset-bottom) + 76px), 8dvh);
+    bottom: max(calc(env(safe-area-inset-bottom) + 24px), 8dvh);
   }
 }

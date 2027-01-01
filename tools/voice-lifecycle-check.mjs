@@ -54,7 +54,11 @@ try {
     p.on('pageerror',e=>errors.push(e.message));
     p.on('console',m=>{if(m.type()==='error'&&/content security policy|violates.*policy/i.test(m.text()))errors.push(m.text());});
     await p.addInitScript(({bodyFault,speakerFault})=>{
-      window.testPeers=[];window.testPeerErrors=[];window.testTracks=[];window.testRequests={count:0,aborted:0,inflight:0,max:0};
+      window.testPeers=[];window.testPeerErrors=[];window.testTracks=[];window.testSources=[];window.testRequests={count:0,aborted:0,inflight:0,max:0};
+      const Output=window.AudioContext;
+      window.AudioContext=class extends Output {
+        createMediaStreamSource(stream){const source=super.createMediaStreamSource(stream);window.testSources.push(source);return source;}
+      };
       let sdk;
       Object.defineProperty(window,'Peer',{configurable:true,get:()=>sdk,set:Raw=>{
         sdk=class extends Raw { constructor(...args){super(...args);window.testPeers.push(this);this.on('error',e=>window.testPeerErrors.push({type:e.type,message:e.message}));} };
@@ -117,10 +121,9 @@ try {
     await p.locator('.room-grid').waitFor();
     return p;
   }
-  const open=p=>p.locator('[data-k=roomVoice]').first().click();
-  const enter=p=>p.locator('[data-voice=join]').click();
-  const quit=p=>p.locator('[data-voice=leave]').click();
-  const active=p=>p.waitForFunction(()=>document.querySelector('#room-voice-state')?.textContent.startsWith('语音中'),undefined,{timeout:15000});
+  const enter=p=>p.locator('[data-k=roomVoice]').first().click();
+  const quit=enter;
+  const active=p=>p.waitForFunction(()=>document.querySelector('[data-k=roomVoice]')?.classList.contains('voice-live'),undefined,{timeout:15000});
   // SDK acquisition: timed-out or cancelled attempt must not poison the cache.
   for(const scenario of ['download-timeout','download-cancel','script-timeout','script-rejoin','script-left','script-error']){
     const prefetch=scenario.startsWith('download'), stage=prefetch?1:2;
@@ -135,7 +138,7 @@ try {
       }
       try{await route.continue();}catch{}
     });
-    await open(p);await enter(p);
+    await enter(p);
     await p.waitForFunction(()=>window.testTracks.length===1);
     const started=Date.now();while(loads<stage&&Date.now()-started<2000)await new Promise(ok=>setTimeout(ok,20));
     assert(loads>=stage);
@@ -151,13 +154,13 @@ try {
       await enter(p);await rejoining;
     }
     if(scenario==='script-timeout'){
-      await p.waitForFunction(()=>document.querySelector('#room-voice-state')?.textContent.includes('正在重连'));
+      await p.waitForFunction(()=>document.querySelector('[data-room-voice-state]')?.textContent.includes('正在重连'));
     }
     if(!prefetch)release();
     try { await active(p); }
     catch(error) {
       console.log('SDK fixture diagnosis',scenario,{loads,abortedLoads,errors,handshake:p.handshake},
-        await p.evaluate(()=>({status:document.querySelector('#room-voice-state')?.textContent,peerType:typeof window.Peer,
+        await p.evaluate(()=>({status:document.querySelector('[data-room-voice-state]')?.textContent,peerType:typeof window.Peer,
           peers:window.testPeers.length,peerErrors:window.testPeerErrors,tracks:window.testTracks.map(t=>t.readyState)})));
       throw error;
     }
@@ -177,7 +180,7 @@ try {
   // Body deadline and explicit exit apply to the WHOLE ticket request.
   for(const cancel of [false,true]){
     const p=await page({accelerate:true,bodyFault:'voice-ticket'});
-    await open(p);await enter(p);
+    await enter(p);
     await p.waitForFunction(()=>window.testRequests.inflight===1);
     if(cancel){
       await quit(p);
@@ -191,7 +194,7 @@ try {
   }
   for(const cancel of [false,true]){
     const renew=await page({accelerate:true,bodyFault:'voice-lease'});
-    await open(renew);await enter(renew);await active(renew);
+    await enter(renew);await active(renew);
     await renew.waitForFunction(()=>window.testRequests.inflight===1);
     await renew.waitForTimeout(150);
     assert(await renew.evaluate(()=>window.testRequests.count===1&&window.testRequests.max===1));
@@ -206,24 +209,21 @@ try {
   }
   console.log('PASS: complete ticket response body deadline, departure cancellation and single in-flight lease; game remains usable');
   // Two other seats: one plays, the second simulates a browser autoplay refusal.
-  const a=await page({speakerFault:true,name:'东'});await open(a);await enter(a);await active(a);
+  const a=await page({speakerFault:true,name:'东'});await enter(a);await active(a);
   const code=await a.evaluate(()=>localStorage.getItem('jinchun.seat.v1.lastRoom'));
-  const b=await page({code,name:'南'});await open(b);await enter(b);await active(b);
+  const b=await page({code,name:'南'});await enter(b);await active(b);
   await a.waitForFunction(()=>[...document.querySelectorAll('audio')].filter(a=>a.srcObject&&!a.paused).length===1);
   await a.evaluate(()=>{window.blockNew=true;});
-  const c=await page({code,name:'西'});await open(c);await enter(c);await active(c);
-  await a.locator('[data-voice=resume]').waitFor();
-  const speaker=a.locator('[data-voice=speaker]');
-  assert.equal(await speaker.textContent(),'关闭扬声器');
-  await speaker.click();
-  assert.equal(await speaker.textContent(),'开启扬声器');
-  assert(await a.evaluate(()=>[...document.querySelectorAll('audio')].filter(a=>a.srcObject).every(a=>a.muted)&&window.testTracks.every(t=>t.enabled)));
-  assert(!await a.locator('[data-voice=resume]').isVisible());
-  await speaker.click();await a.locator('[data-voice=resume]').waitFor();
+  const c=await page({code,name:'西'});await enter(c);await active(c);
+  await a.waitForFunction(()=>window.testSources.length===1&&window.testSources[0].context.state==='running');
+  assert(await a.evaluate(()=>window.testTracks.every(t=>t.enabled)&&window.roomChat.on));
+  assert.equal(await a.locator('[data-voice]').count(),0);
+  await quit(a);
+  assert(await a.evaluate(()=>window.testTracks.every(t=>t.readyState==='ended')&&
+    window.testSources.every(source=>source.context.state==='closed')&&![...document.querySelectorAll('audio')].some(a=>a.srcObject)));
   await a.evaluate(()=>{window.blockNew=false;});
-  await a.locator('[data-voice=resume]').click();
+  await enter(a);await active(a);
   await a.waitForFunction(()=>[...document.querySelectorAll('audio')].filter(a=>a.srcObject&&!a.muted&&!a.paused).length===2);
-  await a.locator('[data-voice=resume]').waitFor({state:'hidden'});
   // Actual PeerJS integration: a normal local close must notify the remote
   // end, then the room can call again. No unknown-message backlog is retained.
   const old=await a.evaluate(()=>{
@@ -240,10 +240,11 @@ try {
   assert(await a.evaluate(()=>{
     const peer=window.testPeers.at(-1);peer._storeMessage('fixture',{});return peer._lostMessages.size===0;
   }));
-  console.log('PASS: independent speaker off/on + explicit retry, live mic retained; normal close/cancel/reconnect and empty SDK unknown queue');
+  console.log('PASS: same-tap Web Audio fallback for blocked autoplay, joint mic/output off/on; normal close/cancel/reconnect and empty SDK unknown queue');
   for(const p of [a,b,c]){await quit(p);await p.context().close();}
   // Genuine, pre-seeded final match in the isolated test room store.
   const ctx=await browser.newContext({viewport:{width:568,height:280},reducedMotion:'reduce'});
+  await ctx.grantPermissions(['microphone'],{origin:url});
   const p=await ctx.newPage();
   await p.addInitScript(({code,token})=>{
     localStorage.setItem('jinchun.seat.v1.'+code,JSON.stringify({code,token}));
@@ -261,7 +262,10 @@ try {
     });
     assert(info.inFooter&&info.hit&&info.visible&&info.controls&&info.height>=44,JSON.stringify({width,height,info}));
     await p.locator('.final-actions [data-k=roomVoice]').click();
-    await p.locator('#room-voice-state').waitFor();await p.locator('#sheet .x').click();
+    await active(p);
+    assert(!await p.locator('#sheet').evaluate(sheet=>sheet.open));
+    await p.locator('.final-actions [data-k=roomVoice]').click();
+    assert.equal(await p.evaluate(()=>window.roomChat.on),false);
     console.log('PASS final match voice button hit test',width,height,info.height);
   }
   await ctx.close();assert.deepEqual(errors,[]);

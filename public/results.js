@@ -122,7 +122,7 @@
       return `<footer class="final-actions">
         <small role="status">${status}</small>
         <button class="glass" data-k="leave">返回大厅</button>
-        ${roomVoice ? '<button class="glass" data-k="roomVoice">房间语音</button>' : ''}
+        ${roomVoice ? '<button class="glass" data-k="roomVoice" type="button" aria-pressed="false"><span class="voice-label">语音</span><small class="voice-state" aria-hidden="true">已关闭</small></button>' : ''}
         ${complete ? `<button class="gold" data-k="rematch" data-on="${!ready}">${ready ? '取消准备' : '准备新一场'}</button>` : ''}
       </footer>`;
     }

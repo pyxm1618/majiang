@@ -61,7 +61,7 @@ export async function handleApi(req, store) {
           r = op === 'practice' ? createPractice(code, b.name, now) : room(code, b.name, b.cfg || {}, now);
         if (lock) r.lock = lock;
         if (b.guestId) r.seats[0].guestId = b.guestId;
-        if (b.avatar !== undefined) r.seats[0].avatar = b.avatar;
+        r.seats[0].avatar = b.avatar ?? randomBelow(4);
         if (await store.insert(r)) return json({ token: r.seats[0].token, state: view(r, 0) }, 201);
       }
       return json({ error: '房号繁忙' }, 503);
@@ -77,13 +77,13 @@ export async function handleApi(req, store) {
       if (!r.practice && r.seats.some((s) => s?.bot)) return json({ error: '旧版练习桌已停用，请另开四人房' }, 410);
       if (op === 'join') {
         if (!(await acceptsKey(r.lock, b.password)))
-          return json({ error: b.password ? '房间密码不正确' : '此房间已加密，请输入密码' }, 403);
+          return json({ error: b.password ? '房间密码不正确' : '旧版加密房间无法直接入座，请让房主重新建房' }, 403);
         migrateRoom(r, now);
         if (b.guestId && r.seats.some(p => p?.guestId === b.guestId))
           return json({ error: '该访客已入座，请返回原牌桌' }, 409);
         const i = join(r, b.name);
         if (b.guestId) r.seats[i].guestId = b.guestId;
-        if (b.avatar !== undefined) r.seats[i].avatar = b.avatar;
+        r.seats[i].avatar = b.avatar ?? randomBelow(4);
         r.seq++;
         r.updated = now;
         if (await store.cas(r, old)) return json({ token: r.seats[i].token, state: view(r, i) }, 201);

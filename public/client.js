@@ -49,7 +49,7 @@ if (!/^Q[0-9A-F]{10}$/.test(guestId)) {
 }
 function visitorCard() {
   const avatar = state?.seats[state.seat]?.avatar ?? chosenAvatar();
-  return `<div class="visitor-id"><span class="portrait p${avatar}"></span><span>访客 ID　${guestId}</span></div>`;
+  return `<div class="visitor-id"><button class="visitor-avatar" data-k="avatars" type="button" title="更换头像" aria-label="更换头像"><span class="portrait p${avatar}" aria-hidden="true"></span><span class="avatar-edit" aria-hidden="true">换</span></button><span>访客 ID　${guestId}</span></div>`;
 }
 function toast(s) {
   const box = $('#toast');
@@ -94,15 +94,20 @@ function icon(k) {
   return `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${symbols[k]}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
 }
 function tool(k, label, sign = k) {
+  if (k === 'roomVoice') return voiceButton('tool');
   return `<button class="tool" data-k="${k}" title="${label}" aria-label="${label}">${icon(sign)}</button>`;
+}
+function voiceButton(cl = 'glass') {
+  return `<button class="${cl}" data-k="roomVoice" type="button" title="语音：已关闭，点击开启" aria-label="语音，已关闭，点击开启" aria-pressed="false">${icon('roomVoice')}<span class="voice-label">语音</span><small class="voice-state" aria-hidden="true">已关闭</small></button>`;
 }
 function toolsBar() {
   const board = state?.game?.scoreboard ? '<button class="tool board-link" data-k="board">记分牌</button>' : '';
-  return `<nav>${board + (state && state.phase !== 'lobby' && window.roomChat?.available ? tool('roomVoice', '房间语音') : '') + tool('rules', '点数表') + tool('settings', '牌桌设置') + tool('audio', '声音设置', yuSound.on() ? 'audio' : 'mute')}</nav>`;
+  return `<nav>${board + (state && state.phase !== 'lobby' && window.roomChat?.available ? voiceButton('tool') : '') + tool('rules', '点数表') + tool('settings', '牌桌设置') + tool('audio', '声音设置', yuSound.on() ? 'audio' : 'mute')}</nav>`;
 }
 
-function portrait(i, cl = '') {
-  i = state?.game?.result?.avatars?.[i] ?? state?.seats[i]?.avatar ?? i;
+function portrait(i, cl = '', editable = false) {
+  i = (editable ? state?.seats[i]?.avatar : null) ?? state?.game?.result?.avatars?.[i] ?? state?.seats[i]?.avatar ?? i;
+  if (editable) return `<button class="portrait p${i} ${cl} avatar-button" data-k="avatars" type="button" title="更换头像" aria-label="更换头像"></button>`;
   return `<span class="portrait p${i} ${cl}" aria-hidden="true"></span>`;
 }
 const face = (t, cl = '') => `<span title="${E(tileNames[t] || '扣牌')}" class="tile ${cl}">${tileFace(t)}</span>`;
@@ -131,13 +136,11 @@ function lobby() {
    <button class="jade-entry" data-k="solo"><span>单人试玩</span></button>
    ${resume ? `<a class="jade-return" href="?room=${last}">返回牌桌 · ${last}</a>` : ''}
   </div>
- </section>
- <footer class="jade-footer"><small>仅供娱乐 · 积分不可兑换</small>
- <div><button data-k="catalog">${icon('tiles')}牌面图鉴</button><button data-k="rules">${icon('rules')}点数表</button></div></footer>`;
+  </section>`;
 }
 function solo() {
-  modal(`<h2>单人试打</h2>${visitorCard()}<form id="entry">
- <label class="field">你的昵称<input id="nick" maxlength="12" autocomplete="nickname" value="${E(localStorage.getItem(nameKey))}" placeholder="输入昵称"></label>
+  modal(`<h2>单人试打</h2>${visitorCard()}<form id="entry" class="room-entry">
+  ${nicknameField()}
  <p>你坐一席，另外三席由电脑陪练。按榆次规则随机发牌，可随时离开。好友房仍只限四位真人。</p>
  <button class="gold" type="submit">开始试打</button></form>`);
   $('#entry').onsubmit = async (e) => {
@@ -148,20 +151,20 @@ function solo() {
     await transact('practice', { name, avatar: chosenAvatar() }, true);
   };
 }
+function nicknameField() {
+  return `<label class="field entry-field"><span>你的昵称</span><span class="entry-input"><span class="entry-mark" aria-hidden="true">名</span><input id="nick" maxlength="12" autocomplete="nickname" value="${E(localStorage.getItem(nameKey))}" placeholder="给自己起个好听的名字"></span></label>`;
+}
 function form(mode) {
   const create = mode === 'create';
   modal(`<h2>${create ? '创建房间' : '加入房间'}</h2>${visitorCard()}
- <form id="entry">
- <label class="field">你的昵称<input id="nick" maxlength="12" autocomplete="nickname" value="${E(localStorage.getItem(nameKey))}" placeholder="输入昵称"></label>
- ${create ? '' : `<label class="field">六位房号<input id="code" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="输入好友分享的房号" value="${/^\d{6}$/.test(roomCode) ? roomCode : ''}"></label>`}
- <label class="field">房间密码${create ? '（选填）' : ''}<input id="passcode" type="password" minlength="4" maxlength="32" autocomplete="off" placeholder="${create ? '不设密码可直接留空' : '未设密码请留空'}"></label>
- <p class="privacy">${create ? '可设 4 至 32 位临时密码，单独告诉牌友。' : '请输入房主设置的临时密码。'}请勿使用个人账号密码。</p>
+  <form id="entry" class="room-entry">
+  ${nicknameField()}
+  ${create ? '' : `<label class="field entry-field"><span>六位房号</span><span class="entry-input"><span class="entry-mark" aria-hidden="true">房</span><input id="code" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" placeholder="输入好友分享的房号" value="${/^\d{6}$/.test(roomCode) ? roomCode : ''}"></span></label>`}
  <button class="gold" type="submit">${create ? '创建房间' : '入座'}</button></form>`);
   $('#entry').onsubmit = async (e) => {
     e.preventDefault();
     if (busy) return;
-    const name = $('#nick').value.trim() || '牌友',
-      password = $('#passcode').value;
+    const name = $('#nick').value.trim() || '牌友';
     localStorage.setItem(nameKey, name);
     const avatar = chosenAvatar();
     if (!create) {
@@ -173,8 +176,8 @@ function form(mode) {
         await poll();
         return;
       }
-      await transact('join', { name, code, avatar, password }, true);
-    } else await transact('create', { name, avatar, password }, true);
+      await transact('join', { name, code, avatar }, true);
+    } else await transact('create', { name, avatar }, true);
   };
 }
 function catalog() {
@@ -234,16 +237,34 @@ function rulesInfo() {
 }
 function chosenAvatar() {
   const id = localStorage.getItem('yu.avatar');
-  return id !== null && /^[0-3]$/.test(id) ? +id : parseInt(guestId.slice(-1), 16) % 4;
+  if (id !== null && /^[0-3]$/.test(id)) return +id;
+  const avatar = crypto.getRandomValues(new Uint8Array(1))[0] % 4;
+  localStorage.setItem('yu.avatar', String(avatar));
+  return avatar;
+}
+function avatarOptions() {
+  const avatar = state?.seats[state.seat]?.avatar ?? chosenAvatar();
+  return `<div class="avatars" role="group" aria-label="选择头像">${['锦娘', '云舟', '映月', '松风'].map((name, i) => `<button data-k="character" data-value="${i}" type="button" aria-label="${name}" aria-pressed="${i === avatar}"><span class="portrait p${i}" aria-hidden="true"></span><small>${name}</small></button>`).join('')}</div>`;
+}
+function avatars() {
+  const existing = panel.querySelector('.avatars');
+  if (sheet.open && existing) {
+    existing.querySelector('[aria-pressed="true"]')?.focus();
+    return;
+  }
+  if (sheet.open && panel.querySelector('#entry')) {
+    // The picker expands beside the entry form, so unfinished input is never lost.
+    panel.querySelector('.visitor-id').insertAdjacentHTML('afterend', `<section class="entry-avatars" aria-label="更换头像">${avatarOptions()}</section>`);
+  } else modal(`<h2>更换头像</h2>${visitorCard()}${avatarOptions()}<button class="glass" data-k="back">选好了</button>`);
+  panel.querySelector('.avatars [aria-pressed="true"]')?.focus();
 }
 function settings() {
-  const avatar = state?.seats[state.seat]?.avatar ?? chosenAvatar() ?? 0;
   const large = localStorage.getItem('yu.tiles') === 'large',
     night = localStorage.getItem('yu.skin') === 'night';
   modal(`<h2>牌桌设置</h2>${visitorCard()}
  <div class="setting-row"><b>手牌大小</b><div class="toggle-pair" aria-label="手牌大小">
  <button data-k="scale" data-value="standard" aria-pressed="${!large}">标准</button><button data-k="scale" data-value="large" aria-pressed="${large}">大号</button></div></div>
- <div class="setting-block"><b>选择人物</b><div class="avatars">${['锦娘', '云舟', '映月', '松风'].map((name, i) => `<button data-k="character" data-value="${i}" aria-pressed="${i === avatar}"><span class="portrait p${i}"></span><small>${name}</small></button>`).join('')}</div></div>
+  <div class="setting-block"><b>选择人物</b>${avatarOptions()}</div>
  <div class="setting-block"><b>桌面皮肤</b><div class="skins"><button data-k="skin" data-value="crane" aria-pressed="${!night}"><img alt="" src="/crane.webp"><small>云鹤青绒</small></button>
  <button data-k="skin" data-value="night" aria-pressed="${night}"><img alt="" src="/wall-night.webp"><small>晋城月色</small></button></div></div>
  <button class="glass settings-audio" data-k="audio">${icon('audio')}音乐与普通话</button>`);
@@ -252,7 +273,7 @@ async function preference(k, el) {
   if (busy) return;
   const value = el.dataset.value;
   if (k === 'character') {
-    if (state && state.phase !== 'result') {
+    if (state) {
       await transact('act', { code: state.code, type: 'avatar', avatar: +value });
       if (state?.seats[state.seat]?.avatar !== +value) return;
     }
@@ -263,7 +284,8 @@ async function preference(k, el) {
     localStorage.setItem(k === 'skin' ? 'yu.skin' : 'yu.tiles', value);
     window.JCTable.refresh();
   }
-  for (const option of el.parentElement.children) option.setAttribute('aria-pressed', String(option === el));
+  const options = k === 'character' ? panel.querySelectorAll('[data-k="character"]') : el.parentElement.children;
+  for (const option of options) option.setAttribute('aria-pressed', String(k === 'character' ? option.dataset.value === value : option === el));
   yuSound.click('tap');
 }
 function audioSheet() {
@@ -274,7 +296,7 @@ function audioSheet() {
        `<label class="audiofield">${label}<input type="range" id="${k}-slider" min="0" max="100" value="${yuSound.level(k)}"><output>${yuSound.level(k)}</output></label>`,
    )
    .join('')}
- ${window.roomChat?.available ? '<p>以下只调整游戏声音；同桌人声请在「房间语音」里控制。</p>' : ''}<div class="doors">
+  ${window.roomChat?.available ? '<p>这里只调整游戏声音；同桌人声由「语音」一键开关，开启时配乐自动降低。</p>' : ''}<div class="doors">
  <button class="gold" id="music-toggle">${yuSound.on() ? '全部静音' : '开启声音'}</button></div>`);
   for (const k of ['music', 'fx', 'voice']) {
     const slider = $('#' + k + '-slider');
@@ -303,7 +325,7 @@ function waiting() {
    .map((p, i) =>
      p
        ? `<article class="guest">
- ${portrait(i)}
+  ${portrait(i, '', i === s.seat)}${i === s.seat ? '<span class="avatar-hint" aria-hidden="true">换头像</span>' : ''}
  ${i === s.host ? '<b class="host">房主</b>' : ''}
  ${p.ready || i === s.host ? '<span class="ready">已准备</span>' : '<span class="pending">等待准备</span>'}
  <div class="guestfoot">${i === s.seat ? '<em>我</em>' : ''}<b>${E(p.name)}</b></div></article>`
@@ -312,11 +334,10 @@ function waiting() {
    .join('')}</div>
  <aside><h3>雀神之神</h3>
  ${s.roomNotice ? '<p role="status">' + E(s.roomNotice) + '</p>' : ''}
- <dl><dt>人数</dt><dd>${filled} / 4</dd><dt>初始积分</dt><dd>50 点</dd><dt>报听</dt><dd>缺一门</dd><dt>入座</dt><dd>${s.locked ? '凭密码' : '凭房号'}</dd><dt>本场结束</dt><dd>有人清零</dd></dl>
- ${window.roomChat?.available ? '<button class="glass" data-k="roomVoice">房间语音</button>' : ''}
- <button class="glass" data-k="rules">查看点数表</button></aside>
+  <dl><dt>人数</dt><dd>${filled} / 4</dd><dt>初始积分</dt><dd>50 点</dd><dt>报听</dt><dd>缺一门</dd><dt>入座</dt><dd>凭房号</dd><dt>本场结束</dt><dd>有人清零</dd></dl>
+  ${window.roomChat?.available ? `<div class="room-voice-control">${voiceButton()}<p data-room-voice-state role="status" aria-live="polite"></p></div>` : ''}</aside>
  </section>
- <div class="doors">${filled < 4 ? '<button class="glass" data-k="share">邀请好友</button>' : ''}
+  <div class="doors">
  ${host ? `<button class="gold" data-k="start" ${canStart ? '' : 'disabled'}>开始对局</button>` : `<button class="gold" data-k="ready">${s.seats[s.seat].ready ? '取消准备' : '准备'}</button>`}</div>`;
 }
 function badge(s, rel) {
@@ -330,7 +351,7 @@ function badge(s, rel) {
     ? `<span class="seat-turn" data-seat="${i}" role="status" aria-label="${E(prompt)}"><span class="turn-action">${E(prompt)}</span></span>`
     : '';
   return `<div class="opbadge rel${rel}${active ? ' active' : ''}${i === g.dealer ? ' dealer' : ''}" aria-label="${E(v.name)}，${v.wind ? v.wind + '家' : '定庄中'}，手牌${p.n}张，积分${v.score}">
- ${portrait(i)}${i === g.dealer ? '<strong class="dealer-seal" aria-label="庄家">庄</strong>' : ''}<i class="wind ${i === g.dealer ? 'banker' : ''}">${v.wind || g.dealerRolls?.find(x => x.seat === i)?.total || '待'}</i>
+  ${portrait(i, '', i === s.seat)}${i === g.dealer ? '<strong class="dealer-seal" aria-label="庄家">庄</strong>' : ''}<i class="wind ${i === g.dealer ? 'banker' : ''}">${v.wind || g.dealerRolls?.find(x => x.seat === i)?.total || '待'}</i>
  <b>${E(v.name)}${v.bot ? '<i class="cpu">电脑</i>' : ''}</b><small>${v.score}</small>${p.ting ? '<em>听</em>' : ''}${turn}</div>`;
 }
 function play() {
@@ -414,7 +435,7 @@ function result() {
   const panel = $('.next-panel');
   const active = panel.contains(document.activeElement) && document.activeElement.dataset.k;
   const roomVoice = !!window.roomChat?.available;
-  panel.innerHTML = window.JCResult.controls(s,roomVoice) + (roomVoice && !s.matchFinal ? '<button class="glass" data-k="roomVoice">房间语音</button>' : '');
+  panel.innerHTML = window.JCResult.controls(s,roomVoice) + (roomVoice && !s.matchFinal ? voiceButton() : '');
   if (active) panel.querySelector('[data-k="' + active + '"]')?.focus({ preventScroll: true });
 }
 function render() {
@@ -657,7 +678,7 @@ document.addEventListener('click', async (e) => {
   yuSound.start();
   switch (k) {
     case 'roomVoice':
-      if (window.roomChat?.available) { modal(window.roomChat.controls); window.roomChat.paint(); }
+      window.roomChat?.toggle();
       return;
     case 'audio':
       audioSheet();
@@ -676,6 +697,9 @@ document.addEventListener('click', async (e) => {
     case 'scale':
     case 'skin':
       await preference(k, el);
+      return;
+    case 'avatars':
+      avatars();
       return;
     case 'settings':
       settings();

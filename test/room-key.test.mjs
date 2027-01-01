@@ -54,6 +54,7 @@ test('房间密码只在服务端校验，不能通过缺失密码、错误密�
     assert([400, 403].includes(reply.status));
     assert.deepEqual(rooms.get(code), before);
   }
+  assert.match((await request('join', { name: '乙', code })).error, /旧版加密房间.*重新建房/);
   const member = await request('join', { code, password, avatar: 3 });
   assert.equal(member.status, 201);
   assert.deepEqual(
@@ -78,7 +79,8 @@ test('普通房只填昵称，前端旧选项不生效，人物变更由服务�
   assert.equal((await request('act', { code, type: 'avatar', avatar: 3 }, other.token)).status, 200);
   const seen = await request('state?code=' + code, null, host.token);
   assert.equal(seen.state.seats[1].avatar, 3);
-  assert.equal(seen.state.seats[0].avatar, 0);
+  assert.equal(seen.state.seats[0].avatar, host.state.seats[0].avatar);
+  assert(Number.isInteger(host.state.seats[0].avatar) && host.state.seats[0].avatar >= 0 && host.state.seats[0].avatar <= 3);
 });
 
 test('访客 ID 只做标识，不能当座位口令，拒绝非法或同桌重复标识',async()=>{

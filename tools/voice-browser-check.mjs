@@ -54,13 +54,26 @@ try {
     await p.locator('#entry [type=submit]').click(); await p.locator('.room-grid').waitFor();
     assert.equal(await p.evaluate(()=>window.gumCount),0);
     await p.locator('[data-k=roomVoice]').first().click();
-    await p.locator('[data-voice=join]').click();
-    await p.waitForFunction(()=>document.querySelector('#room-voice-state')?.textContent.startsWith('语音中'));
-    await p.locator('#sheet .x').click();
+    await p.waitForFunction(()=>document.querySelector('[data-k=roomVoice]')?.classList.contains('voice-live'));
+    assert(!await p.locator('#sheet').evaluate(s=>s.open));
+    assert.equal(await p.locator('[data-k=roomVoice]').first().getAttribute('aria-pressed'),'true');
     return p;
   }
   const roomCode=p=>p.evaluate(()=>localStorage.getItem('jinchun.seat.v1.lastRoom'));
-  const linked=async (p,n)=>p.waitForFunction(async (n)=>{
+  // waitForFunction treats a Promise as truthy in the installed Playwright.
+  // Await real getStats results before deciding whether a connection is ready.
+  const waitForStats=async (p,predicate,arg,timeout=35000)=>{
+    const deadline=Date.now()+timeout;
+    while(Date.now()<deadline){
+      if(await p.evaluate(predicate,arg))return;
+      await p.waitForTimeout(100);
+    }
+    throw Error('Audio stats timed out: '+JSON.stringify(await p.evaluate(()=>({
+      pcs:window.pcs.map(pc=>pc.connectionState),voice:window.roomChat.on,
+      status:document.querySelector('[data-k=roomVoice]')?.getAttribute('aria-label')
+    }))));
+  };
+  const linked=async (p,n)=>waitForStats(p,async (n)=>{
     const live=window.pcs.filter(pc=>pc.connectionState!=='closed');
     if(live.length!==n) return false;
     for(const pc of live) {
@@ -68,7 +81,7 @@ try {
       if(![...(await pc.getStats()).values()].some(v=>v.type==='inbound-rtp' && v.kind==='audio' && v.bytesReceived>0 && v.totalSamplesReceived>0)) return false;
     }
     return true;
-  },n,{timeout:35000});
+  },n);
   const stats = p=>p.evaluate(async()=>Promise.all(window.pcs.filter(pc=>pc.connectionState==='connected').map(async pc=>{
     const r=await pc.getStats();
     const t=[...r.values()].find(v=>v.type==='transport');
@@ -88,7 +101,7 @@ try {
   assert(rows.every(x=>relay?x.type==='relay':x.type!=='relay'));
   assert(rows.every(x=>x.cap===24000 && x.packets>0));
   // Packet counts alone could be silence: wait for genuine non-zero synthesized microphone energy.
-  await Promise.all(pages.map(p=>p.waitForFunction(async()=>{
+  await Promise.all(pages.map(p=>waitForStats(p,async()=>{
     const inputs=(await Promise.all(window.pcs.filter(pc=>pc.connectionState==='connected').map(async pc=>[...(await pc.getStats()).values()].find(s=>s.type==='inbound-rtp'&&s.kind==='audio'))));
     return inputs.length===3 && inputs.every(v=>v?.totalAudioEnergy>0);
   })));
@@ -113,23 +126,30 @@ try {
         pc,samples:[...(await pc.getStats()).values()].find(s=>s.type==='inbound-rtp' && s.kind==='audio').totalSamplesReceived
       })));
     });
-    await Promise.all(pages.map(p=>p.waitForFunction(async()=>{
+    await Promise.all(pages.map(p=>waitForStats(p,async()=>{
       const advanced=await Promise.all(window.afterRenew.map(async ({pc,samples})=>
         pc.connectionState==='connected' &&
         [...(await pc.getStats()).values()].some(s=>s.type==='inbound-rtp' && s.kind==='audio' && s.totalSamplesReceived>samples)));
       return advanced.length===3 && advanced.every(Boolean);
-    },undefined,{timeout:10000})));
+    },undefined,10000)));
     console.log('PASS: actual 12 active relay sender/receiver legs receive fresh audio after credential timestamp rollover and retain seat quota identities');
   }
   const a=pages[0]; await a.locator('[data-k=roomVoice]').first().click();
-  await a.locator('[data-voice=mic]').click(); assert(await a.evaluate(()=>window.testTracks.every(t=>!t.enabled)));
-  await a.locator('[data-voice=speaker]').click(); assert(await a.evaluate(()=>[...document.querySelectorAll('audio')].filter(a=>a.srcObject).every(a=>a.muted)));
-  await a.locator('[data-voice=mic]').click(); await a.locator('[data-voice=speaker]').click(); await a.locator('#sheet .x').click();
-  for (const p of pages) await p.evaluate(()=>window.beforeGamePCs=window.pcs.filter(pc=>pc.connectionState==='connected'));
+  assert(await a.evaluate(()=>window.testTracks.every(t=>t.readyState==='ended') &&
+    window.pcs.every(pc=>pc.connectionState==='closed') && !document.querySelector('audio[src]') &&
+    [...document.querySelectorAll('audio')].every(a=>!a.srcObject)));
+  assert.equal(await a.locator('[data-k=roomVoice]').first().getAttribute('aria-pressed'),'false');
+  await Promise.all(pages.slice(1).map(p=>linked(p,2)));
+  await a.locator('[data-k=roomVoice]').first().click();
+  await Promise.all(pages.map(p=>linked(p,3)));
+  for (const p of pages) await p.evaluate(()=>{window.beforeGamePCs=window.pcs.filter(pc=>pc.connectionState==='connected');window.beforeGameGum=window.gumCount;});
   for(const p of pages.slice(1)) await p.locator('[data-k=ready]').click();
   await a.locator('[data-k=start]').click();
   await Promise.all(pages.map(p=>p.locator('#world').waitFor()));
-  assert((await Promise.all(pages.map(p=>p.evaluate(()=>window.gumCount===1 && window.beforeGamePCs.length===3 && window.beforeGamePCs.every(pc=>pc.connectionState==='connected'))))).every(Boolean));
+  const afterStart=await Promise.all(pages.map(p=>p.evaluate(()=>({gum:window.gumCount,beforeGum:window.beforeGameGum,
+    original:window.beforeGamePCs.map(pc=>pc.connectionState),all:window.pcs.map(pc=>pc.connectionState),
+    on:window.roomChat.on,status:document.querySelector('[data-k=roomVoice]')?.getAttribute('aria-label')}))));
+  assert(afterStart.every(s=>s.gum===s.beforeGum&&s.original.length===3&&s.original.every(state=>state==='connected')),JSON.stringify(afterStart));
   // Play a full real hand through the normal authenticated game API; audio stays attached at settlement.
   const seats=await Promise.all(pages.map(p=>p.evaluate(()=>JSON.parse(sessionStorage.getItem('jinchun.seat.v1')))));
   const get=async i=>(await (await fetch(url+'/api/state?code='+code,{headers:{authorization:'Bearer '+seats[i].token}})).json()).state;
@@ -160,8 +180,8 @@ try {
   await last.reload(); await last.locator('#world').waitFor();
   assert.equal(await last.evaluate(()=>window.gumCount),0);
   await Promise.all(pages.map(p=>linked(p,2)));
-  await last.locator('[data-k=roomVoice]').first().click(); await last.locator('[data-voice=join]').click();
-  await Promise.all([...pages,last].map(p=>linked(p,3))); await last.locator('#sheet .x').click();
+  await last.locator('[data-k=roomVoice]').first().click();
+  await Promise.all([...pages,last].map(p=>linked(p,3)));
   await last.locator('[data-k=table-menu]').click(); await last.locator('#sheet [data-k=leave]').click(); await last.locator('[data-k=confirm-leave]').click();
   await last.locator('.jade-home').waitFor();
   assert(await last.evaluate(()=>window.testTracks.every(t=>t.readyState==='ended') && window.pcs.every(pc=>pc.connectionState==='closed')));
@@ -174,20 +194,21 @@ try {
     const p=await ctx.newPage();await p.goto(origin);await p.locator('[data-k=createDialog]').click();
     await p.locator('#entry [type=submit]').click();await p.locator('.room-grid').waitFor();
     assert.equal(await p.evaluate(()=>window.isSecureContext), !insecure);
-    await p.locator('[data-k=roomVoice]').first().click();await p.locator('[data-voice=join]').click();
-    await p.waitForFunction(insecure=>document.querySelector('#room-voice-state')?.textContent.includes(insecure?'HTTPS':'未获许可'), insecure);
-    await p.locator('#sheet .x').click();await p.locator('[data-k=share]').first().click();await p.locator('#sheet[open]').waitFor();await ctx.close();
+    await p.locator('[data-k=roomVoice]').first().click();
+    await p.waitForFunction(insecure=>document.querySelector('[data-room-voice-state]')?.textContent.includes(insecure?'HTTPS':'未获许可'), insecure);
+    assert.equal(await p.locator('[data-k=roomVoice]').first().getAttribute('aria-pressed'),'false');
+    await p.locator('[data-k=share]').first().click();await p.locator('#sheet[open]').waitFor();await ctx.close();
   }
   await fallback(url, false); await fallback(url.replace('127.0.0.1','insecure-yuci.test'), true);
   // A 503 on voice admission leaves gameplay operational and a pending reconnect can be cancelled.
-  await isolated.locator('[data-k=roomVoice]').first().click();await isolated.locator('[data-voice=leave]').click();
+  await isolated.locator('[data-k=roomVoice]').first().click();
   await isolated.route('**/api/voice-ticket',r=>r.fulfill({status:503,contentType:'application/json',body:'{}'}));
-  await isolated.locator('[data-voice=join]').click();
-  await isolated.waitForFunction(()=>document.querySelector('#room-voice-state')?.textContent.includes('正在重连'));
-  await isolated.locator('[data-voice=leave]').click();await isolated.locator('#sheet .x').click();
+  await isolated.locator('[data-k=roomVoice]').first().click();
+  await isolated.waitForFunction(()=>document.querySelector('[data-room-voice-state]')?.textContent.includes('正在重连'));
+  await isolated.locator('[data-k=roomVoice]').first().click();
   await isolated.locator('[data-k=share]').first().click();await isolated.locator('#sheet[open]').waitFor();
   assert.deepEqual(errors,[]);
-  console.log('PASS: pre-ready join; independent room; mic/speaker; start and full hand preserve connections; denied mic, insecure HTTP, signaling outage; reload, rejoin and confirmed exit; remaining seats returned to lobby with audio');
+  console.log('PASS: pre-ready one-click voice; independent room; joint mic/speaker off/on; start and full hand preserve connections; denied mic, insecure HTTP, signaling outage; reload, rejoin and confirmed exit; remaining seats returned to lobby with audio');
 } finally {
   await browser?.close(); if(server.exitCode===null) {const done=once(server,'exit');server.kill();await done;}
   await rm(data,{recursive:true,force:true});

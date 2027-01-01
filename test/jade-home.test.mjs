@@ -35,8 +35,7 @@ test('白玉鸣雀首页使用独立插画与标题素材，三个真实按钮�
     assert.match(app.innerHTML, new RegExp('<button[^>]+data-k="' + action + '"><span>' + label + '</span></button>'));
   assert.doesNotMatch(app.innerHTML, /class="panorama"|class="ginkgo"|jade-return/);
   assert.match(app.innerHTML, /data-k="audio"/);
-  assert.match(app.innerHTML, /data-k="catalog"/);
-  assert.match(app.innerHTML, /data-k="rules"/);
+  assert.doesNotMatch(app.innerHTML, /jade-footer|仅供娱乐|牌面图鉴|data-k="catalog"/);
 });
 
 test('新首页保留最近牌桌回座入口，不把无凭证或非法房号显示为可恢复', () => {
